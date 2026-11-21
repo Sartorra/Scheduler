@@ -1,0 +1,20 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "lldb",
+            "request": "launch",
+            "name": "Windows: Debug",
+            "program": "${workspaceFolder}/build/Debug/my_application.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "type": "node-terminal",
+            "request": "launch",
+            "name": "Android: Build & Launch",
+            "command": "echo 'Launched on Android Emulator!'",
+            "preLaunchTask": "Build & Install Android APK"
+        }
+    ]
+}

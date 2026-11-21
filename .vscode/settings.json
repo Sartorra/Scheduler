@@ -1,0 +1,10 @@
+{
+    "cmake.configureSettings": {
+        "Rust_COMPILER": "C:/Users/Sartorra/.cargo/bin/rustc.exe",
+        "Rust_CARGO": "C:/Users/Sartorra/.cargo/bin/cargo.exe",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+    },
+    "clangd.arguments": [
+        "--compile-commands-dir=${workspaceFolder}/build"
+    ]
+}

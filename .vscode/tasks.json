@@ -1,0 +1,19 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build & Install Android APK",
+            "type": "shell",
+            "options": {
+                "cwd": "${workspaceFolder}/android",
+                "env": {
+                    "JAVA_HOME": "C:\\Program Files\\Android\\Android Studio\\jbr",
+                    "ANDROID_HOME": "${env:LOCALAPPDATA}\\Android\\Sdk",
+                    "Path": "${env:Path};${env:USERPROFILE}\\.cargo\\bin"
+                }
+            },
+            "command": "pwsh -ExecutionPolicy Bypass -File ./run-android.ps1",
+            "problemMatcher": []
+        }
+    ]
+}
