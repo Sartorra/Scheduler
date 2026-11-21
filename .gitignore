@@ -39,3 +39,6 @@ build
 
 # Gradle / Android build outputs
 .gradle
+
+# Android .cxx
+android/.cxx
