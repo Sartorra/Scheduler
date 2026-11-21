@@ -41,4 +41,4 @@ build
 .gradle
 
 # Android .cxx
-android/.cxx
+android/.cxx/**
