@@ -1,0 +1,59 @@
+import { Button, LineEdit, VerticalBox } from "std-widgets.slint";
+import { Theme } from "types.slint";
+
+export component QuickAddPanel inherits Rectangle {
+    callback add-event(string, string, string);
+
+    property <string> new-title: "";
+    property <string> new-time: "";
+    property <string> new-location: "";
+
+    background: Theme.card-background;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalBox {
+        padding: 20px;
+        spacing: 14px;
+        alignment: start;
+
+        Text {
+            text: "Quick Add Event";
+            font-size: 18px;
+            font-weight: 700;
+            color: Theme.foreground;
+        }
+
+        LineEdit {
+            text <=> root.new-title;
+            placeholder-text: "Event title";
+            min-height: 40px;
+        }
+
+        LineEdit {
+            text <=> root.new-time;
+            placeholder-text: "Time (e.g. 04:00 PM - 05:00 PM)";
+            min-height: 40px;
+        }
+
+        LineEdit {
+            text <=> root.new-location;
+            placeholder-text: "Location or link";
+            min-height: 40px;
+        }
+
+        Button {
+            text: "Add to Schedule";
+            primary: true;
+            min-height: 42px;
+            enabled: root.new-title != "" && root.new-time != "";
+            clicked => {
+                root.add-event(root.new-title, root.new-time, root.new-location);
+                root.new-title = "";
+                root.new-time = "";
+                root.new-location = "";
+            }
+        }
+    }
+}

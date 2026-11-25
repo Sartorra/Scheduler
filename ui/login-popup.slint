@@ -1,0 +1,175 @@
+import { Button, LineEdit, VerticalBox, HorizontalBox, ScrollView, Palette, CheckBox } from "std-widgets.slint";
+
+export component LoginPopup inherits PopupWindow {
+    close-policy: PopupClosePolicy.no-auto-close;
+
+    in-out property <string> email;
+    in-out property <string> password;
+    in-out property <bool> remember-me: true;
+    in-out property <bool> is-loading: false;
+    in-out property <string> error-message: "";
+
+    callback login-requested(string /* email */, string /* password */, bool /* remember */);
+    callback cancel-requested();
+
+    // Backdrop dimming the main window behind the popup
+    Rectangle {
+        background: #000000.transparentize(0.45);
+
+        ScrollView {
+            width: 100%;
+            height: 100%;
+
+            VerticalBox {
+                alignment: center;
+                padding: 20px;
+
+                HorizontalBox {
+                    alignment: center;
+
+                    // Responsive Login Card
+                    Rectangle {
+                        max-width: 400px;
+                        horizontal-stretch: 1;
+                        background: Palette.alternate-background;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-color: #000000.transparentize(0.6);
+
+                        VerticalBox {
+                            padding: 28px;
+                            spacing: 16px;
+
+                            // Header
+                            VerticalBox {
+                                padding: 0px;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "Welcome Back";
+                                    font-size: 24px;
+                                    font-weight: 700;
+                                    color: Palette.foreground;
+                                    horizontal-alignment: center;
+                                }
+
+                                Text {
+                                    text: "Sign in to access your schedule";
+                                    font-size: 14px;
+                                    color: Palette.foreground.transparentize(0.35);
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            // Error Banner
+                            if root.error-message != "" : Rectangle {
+                                background: #d32f2f.transparentize(0.85);
+                                border-color: #d32f2f;
+                                border-width: 1px;
+                                border-radius: 6px;
+
+                                HorizontalBox {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.error-message;
+                                        color: #ff6b6b;
+                                        font-size: 13px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            // Email Input
+                            VerticalBox {
+                                padding: 0px;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "Email";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Palette.foreground;
+                                }
+
+                                email-input := LineEdit {
+                                    text <=> root.email;
+                                    placeholder-text: "you@example.com";
+                                    input-type: InputType.text;
+                                    min-height: 42px;
+                                    enabled: !root.is-loading;
+                                    accepted => {
+                                        password-input.focus();
+                                    }
+                                }
+                            }
+
+                            // Password Input
+                            VerticalBox {
+                                padding: 0px;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "Password";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Palette.foreground;
+                                }
+
+                                password-input := LineEdit {
+                                    text <=> root.password;
+                                    placeholder-text: "";
+                                    input-type: InputType.password;
+                                    min-height: 42px;
+                                    enabled: !root.is-loading;
+                                    accepted => {
+                                        if (!root.is-loading && root.email != "" && root.password != "") {
+                                            root.login-requested(root.email, root.password, root.remember-me);
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Remember Me Row
+                            CheckBox {
+                                text: "Keep me signed in";
+                                checked <=> root.remember-me;
+                                enabled: !root.is-loading;
+                            }
+
+                            // Action Buttons
+                            HorizontalBox {
+                                padding: 0px;
+                                spacing: 10px;
+
+                                Button {
+                                    text: "Cancel";
+                                    min-height: 44px;
+                                    enabled: !root.is-loading;
+                                    clicked => {
+                                        root.cancel-requested();
+                                        root.close();
+                                    }
+                                }
+
+                                Button {
+                                    text: root.is-loading ? "Signing in..." : "Sign In";
+                                    primary: true;
+                                    min-height: 44px;
+                                    horizontal-stretch: 1;
+                                    enabled: !root.is-loading && root.email != "" && root.password != "";
+                                    clicked => {
+                                        root.error-message = "";
+                                        root.login-requested(root.email, root.password, root.remember-me);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

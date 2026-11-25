@@ -9,9 +9,8 @@ int main(int argc, char **argv)
 {
     slint::ComponentHandle<AppWindow> ui = AppWindow::create();
 
-    ui->on_request_increase_value([&]{
-        ui->set_counter(ui->get_counter() + 1);
-    });
 
     ui->run();
 }
+
+

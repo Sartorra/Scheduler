@@ -1,0 +1,74 @@
+import { VerticalBox, HorizontalBox, CheckBox } from "std-widgets.slint";
+import { Theme, ScheduleItem } from "types.slint";
+
+export component ScheduleCard inherits Rectangle {
+    in property <ScheduleItem> item;
+    in property <bool> is-selected: false;
+    callback clicked();
+    callback toggle-completed();
+
+    background: root.is-selected ? Theme.card-hover : Theme.card-background;
+    border-radius: 10px;
+    border-width: root.is-selected ? 1.5px : 1px;
+    border-color: root.is-selected ? Theme.accent : Theme.border;
+    min-height: 74px;
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalBox {
+        padding: 14px;
+        spacing: 12px;
+        alignment: stretch;
+
+        Rectangle {
+            width: 4px;
+            border-radius: 2px;
+            background: root.item.category-color;
+        }
+
+        VerticalBox {
+            padding: 0px;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            alignment: center;
+
+            Text {
+                text: root.item.title;
+                font-size: 15px;
+                font-weight: 600;
+                color: root.item.completed ? Theme.muted-foreground : Theme.foreground;
+                overflow: elide;
+            }
+
+            HorizontalBox {
+                padding: 0px;
+                spacing: 12px;
+
+                Text {
+                    text: root.item.time-range;
+                    font-size: 13px;
+                    color: Theme.accent;
+                    font-weight: 500;
+                }
+
+                if root.item.location != "" : Text {
+                    text: "•  " + root.item.location;
+                    font-size: 13px;
+                    color: Theme.muted-foreground;
+                    overflow: elide;
+                }
+            }
+        }
+
+        VerticalBox {
+            padding: 0px;
+            alignment: center;
+            CheckBox {
+                checked: root.item.completed;
+                toggled => { root.toggle-completed(); }
+            }
+        }
+    }
+}

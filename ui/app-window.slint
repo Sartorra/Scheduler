@@ -1,17 +1,179 @@
-import { Button, VerticalBox } from "std-widgets.slint";
+import { Button, VerticalBox, Palette } from "std-widgets.slint";
+
+import { Button, VerticalBox, HorizontalBox, ListView } from "std-widgets.slint";
+import { Theme, ScheduleItem } from "types.slint";
+import { ScheduleCard } from "schedule-card.slint";
+import { QuickAddPanel } from "quick-add.slint";
+import { LoginPopup } from "login-popup.slint";
+
 
 export component AppWindow inherits Window {
-    in-out property<int> counter: 42;
-    callback request-increase-value();
+    title: "Scheduler";
+    min-width: 320px;
+    min-height: 480px;
+    preferred-width: 960px;
+    preferred-height: 680px;
+    background: Theme.background;
+
+    in-out property <bool> is-authenticated: false;
+    in-out property <string> current-date-label: "Today";
+    in-out property <bool> is-syncing: false;
+    in-out property <bool> login-loading: false;
+    in-out property <string> login-error: "";
+    in-out property <int> selected-index: 0;
+
+    in-out property <[ScheduleItem]> schedule-items: [
+        { id: "1", title: "Team Standup", time-range: "09:00 AM - 09:30 AM", location: "Zoom / Room B", category-color: #3b82f6, completed: true },
+        { id: "2", title: "API Integration Review", time-range: "11:00 AM - 12:00 PM", location: "Engineering", category-color: #10b981, completed: false },
+        { id: "3", title: "Client Schedule Sync", time-range: "02:30 PM - 03:15 PM", location: "Conference Room A", category-color: #f59e0b, completed: false },
+    ];
+
+    callback login-requested(string, string, bool);
+    callback refresh-schedule();
+    callback prev-day();
+    callback next-day();
+    callback toggle-item-completed(int, string);
+    callback add-event-requested(string, string, string);
+
+    public function show-login() {
+        login-popup.show();
+    }
+
+    public function close-login() {
+        login-popup.close();
+    }
+
     VerticalBox {
-        Text {
-            text: "Counter: \{root.counter}";
-        }
-        Button {
-            text: "Increase value";
-            clicked => {
-                root.request-increase-value();
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        padding: 0px;
+        spacing: 0px;
+
+
+        // Top App Bar
+        Rectangle {
+            background: Theme.card-background;
+            border-width: 1px;
+            border-color: Theme.border;
+            height: 60px;
+
+            HorizontalBox {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                alignment: space-between;
+
+                HorizontalBox {
+                    padding: 0px;
+                    spacing: 8px;
+                    alignment: start;
+
+                    Button {
+                        text: "<";
+                        min-width: 38px;
+                        min-height: 38px;
+                        clicked => { root.prev-day(); }
+                    }
+
+                    Text {
+                        text: root.current-date-label;
+                        font-size: 17px;
+                        font-weight: 700;
+                        color: Theme.foreground;
+                        vertical-alignment: center;
+                        min-width: 90px;
+                        horizontal-alignment: center;
+                    }
+
+                    Button {
+                        text: ">";
+                        min-width: 38px;
+                        min-height: 38px;
+                        clicked => { root.next-day(); }
+                    }
+                }
+
+                HorizontalBox {
+                    padding: 0px;
+                    spacing: 8px;
+
+                    Button {
+                        text: root.is-syncing ? "Syncing..." : "Sync";
+                        min-height: 38px;
+                        enabled: !root.is-syncing;
+                        clicked => { root.refresh-schedule(); }
+                    }
+
+                    Button {
+                        text: root.is-authenticated ? "Account" : "Sign In";
+                        primary: !root.is-authenticated;
+                        min-height: 38px;
+                        clicked => { login-popup.show(); }
+                    }
+                }
             }
         }
-     }
+
+        // Responsive Main Content
+        HorizontalBox {
+            padding: 16px;
+            spacing: 16px;
+            vertical-stretch: 1;
+
+            // Agenda Column
+            VerticalBox {
+                padding: 0px;
+                spacing: 12px;
+                horizontal-stretch: 2;
+
+                if root.schedule-items.length == 0 : VerticalBox {
+                    alignment: center;
+                    vertical-stretch: 1;
+                    Text {
+                        text: "No events scheduled for this day.";
+                        color: Theme.muted-foreground;
+                        font-size: 15px;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                if root.schedule-items.length > 0 : ListView {
+                    vertical-stretch: 1;
+                    for item[idx] in root.schedule-items : VerticalLayout {
+                        padding-bottom: 10px;
+                        ScheduleCard {
+                            item: item;
+                            is-selected: idx == root.selected-index;
+                            clicked => { root.selected-index = idx; }
+                            toggle-completed => { root.toggle-item-completed(idx, item.id); }
+                        }
+                    }
+                }
+            }
+
+            // Desktop Sidebar
+            if root.width > 700px : QuickAddPanel {
+                width: 320px;
+                add-event(title, time, location) => {
+                    root.add-event-requested(title, time, location);
+                }
+            }
+        }
+    }
+
+    login-popup := LoginPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        is-loading: root.login-loading;
+        error-message: root.login-error;
+
+        login-requested(email, password, remember) => {
+            root.login-error = "";
+            root.login-requested(email, password, remember);
+        }
+    }
 }
