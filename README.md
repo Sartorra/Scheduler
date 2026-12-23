@@ -1,78 +1,95 @@
 # Scheduler
 
-An app for scheduling out your day.
+An app for scheduling out your day, on Windows and Android.
+It is written in C++20 with a [Slint](https://slint.dev) user interface, and syncs your schedule through a server.
 
-## About
+## Features
 
-This scheduling app is designed to be compatiable on both Windows and Android. 
+- A day-by-day agenda, with a calendar that marks the days that have events.
+- Quick Add for new events, with a date, start and end time, and location or link.
+- Editing and deleting events. If an event changed on the server in the meantime, you are asked to reload it instead of overwriting it.
+- Accounts with registration and sign-in, and an optional "Keep me signed in".
+- Encryption of event text on your device, protected by your password and a PIN.
+- A layout that adapts to narrow and wide windows, and follows the system's light or dark setting.
+  Android 12 and later also uses the system colors.
 
-## Prerequisites
+The completion checkbox on an event is not saved yet.
 
-In order to use this template and build a C++ application, you need to install a few tools:
+## Privacy and security
 
-  * **[cmake](https://cmake.org/download/)** (3.21 or newer)
-  * A C++ compiler that supports C++ 20 
+- Event titles, locations and other event text are encrypted before they leave your device.
+  Event start and end times are **not** encrypted, so the server can see when your events are.
+- Your password is not sent to the server. The app sends a login secret derived from it.
+- The encryption key is made from your password and a PIN of at least 6 digits.
+  The PIN is never stored or checked: **if you lose it, your events cannot be recovered**, and a wrong PIN shows them garbled.
+- If you stay signed in, the session token is saved to a file on your device.
+  With "Remember on this device", the encryption key is saved too.
+  Windows encrypts the saved key for your user account; Android keeps it in the app's private storage.
 
-If your target environment is Linux or Windows on an x86-64 architecture, then you may also opt into downloading one of our binary Slint packages. These are pre-compiled and require no further tools. You can find setup instructions and download links at
+The app has not had an independent security audit.
 
-<https://slint.dev/docs/cpp/cmake.html#install-binary-packages>
+## Building
 
-Alternatively, this template will automatically download the Slint sources and compile them. This option requires you to install Rust by following the [Rust Getting Started Guide](https://www.rust-lang.org/learn/get-started). Once this is done, you should have the ```rustc``` compiler and the ```cargo``` build system installed in your path.
+You need:
 
-## Usage
+- [CMake](https://cmake.org/download/) 3.21 or newer
+- A C++20 compiler
+- [Rust](https://www.rust-lang.org/learn/get-started), unless you have a [Slint binary package](https://slint.dev/docs/cpp/cmake.html#install-binary-packages) installed
+- Git and a network connection, to download the dependencies on the first build
 
-1. Download and extract the [ZIP archive of this repository](https://github.com/slint-ui/slint-cpp-template/archive/refs/heads/main.zip).
-2. Rename the extracted directory and change into it:
-    ```
-    mv slint-cpp-template-main my-project
-    cd my-project
-    ```
-3. Configure with CMake
-   ```
-   mkdir build
-   cmake -B build
-   ```
-4. Build with CMake
-   ```
-   cmake --build build
-   ```
-5. Run the application binary
-    * Linux/macOS:
-        ```
-        ./build/my_application
-        ```
-    * Windows:
-        ```
-        build\my_application.exe
-        ```
+### Windows
 
-We recommend using an IDE for development, along with our [LSP-based IDE integration for `.slint` files](https://github.com/slint-ui/slint/blob/master/tools/lsp/README.md). You can also load this project directly in [Visual Studio Code](https://code.visualstudio.com) and install our [Slint extension](https://marketplace.visualstudio.com/items?itemName=Slint.slint).
+With Visual Studio:
 
-## Building for Android
-
-The `android/` directory contains a Gradle wrapper around this CMake project that produces an Android APK.
-
-Prerequisites:
-  * [Android Studio](https://developer.android.com/studio) with the Android SDK, NDK, and CMake (in *SDK Tools*).
-  * `ANDROID_HOME` and `ANDROID_NDK_ROOT` set in your environment.
-  * Rust (see above) plus the Android target:
-    ```
-    rustup target add aarch64-linux-android
-    ```
-
-To build and install on a connected device or running emulator:
-
+```sh
+cmake -B build
+cmake --build build --config Release
+build\Release\my_application.exe
 ```
+
+The first build takes a while, because the dependencies are compiled from source.
+
+A Release build connects to `https://sartorra.ca/scheduler`.
+A Debug build expects a development server at `http://127.0.0.1:8080`.
+
+### Android
+
+You also need [Android Studio](https://developer.android.com/studio) with the SDK, NDK and CMake, [Gradle](https://gradle.org/install/), and the Rust Android targets:
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+```
+
+Set `ANDROID_HOME` and `ANDROID_NDK_ROOT`, connect a device or start an emulator, then run:
+
+```sh
 cd android
-./gradlew installDebug
+gradle installRelease
 ```
 
-The first build is slow because Slint and the Skia renderer are compiled from source. View application logs with:
+The APK is signed with the debug key, so it is for your own devices only.
 
-```
-adb logcat -s slint
-```
+## Server
 
-To target additional ABIs, add them to `abiFilters` in `android/build.gradle.kts` and install the matching Rust targets (`armv7-linux-androideabi`, `x86_64-linux-android`, `i686-linux-android`).
+The app talks to a schedule sync server, which is not part of this repository.
+Its API is described in [docs/HTTPAPI.md](docs/HTTPAPI.md).
 
-See the [Slint Android guide](https://docs.slint.dev/latest/docs/slint/guide/platforms/mobile/android/) for more details.
+## Built with
+
+[Slint](https://slint.dev), [libcurl](https://curl.se/libcurl/), [Monocypher](https://monocypher.org/), [JSON for Modern C++](https://github.com/nlohmann/json), and [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) on Android.
+
+## Responsible AI disclosure
+
+AI coding assistants, including Anthropic's Claude, were used in developing this project.
+This README was written with Claude.
+
+- AI-generated code and text can be wrong, incomplete or insecure, even when it looks convincing.
+  This matters most for the encryption and account handling.
+- The maintainer is responsible for what is in this repository, whether or not AI helped write it.
+- The app itself has no AI features, and does not send your data to any AI service.
+
+If you find a problem, please [open an issue](https://github.com/Sartorra/Scheduler/issues).
+
+## License
+
+See [LICENSE](LICENSE).

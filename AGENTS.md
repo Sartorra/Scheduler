@@ -25,19 +25,11 @@ codex plugin add slint@slint
 npx skills add slint-ui/ai-plugins --skill slint
 ```
 
-## Turning the Template Into a Project
+## Template Leftovers
 
-Check whether the project still carries parts of the template, and offer to replace them:
-
-- `README.md` still describes the template.
-  Rewrite it for this application: what it does, how to build and run it, and screenshots.
-- The Git history is the template's, for example when `git log` shows commits from the Slint developers.
-  Offer to start a fresh history, and ask before you remove the old one.
-- Names from the template, such as `my_application` and `com.example.myapplication`, remain in the build files and code.
-- This file still describes the template.
-  Update it for this project, and remove this section when nothing of the template is left.
-
-Do nothing here if the project has already done these steps.
+The project started from a template, and these names from it remain in the build files and code:
+`my_application` and `com.example.myapplication`.
+Offer to replace them, and remove this section when they are gone.
 
 ## Build and Run
 
@@ -45,6 +37,62 @@ Do nothing here if the project has already done these steps.
 cmake -B build
 cmake --build build
 ./build/my_application
+```
+
+With Visual Studio, the binary is `build/Debug/my_application.exe`,
+and `cmake --build build --config Release` makes a Release build.
+With a single-configuration generator (Ninja, Makefiles), set `-DCMAKE_BUILD_TYPE=Release` when configuring.
+
+CMake 3.21 or newer and a C++20 compiler are needed.
+When no installed Slint is found, CMake builds it from source, which needs Rust.
+
+## Server Configuration
+
+The build configuration picks the server: Debug (or no build type) or Release.
+The CMake cache variables `SCHEDULER_DEV_SERVER_URL` and `SCHEDULER_RELEASE_SERVER_URL` set the two addresses.
+Release builds prefix their saved files with `release-`.
+The API is described in `docs/HTTPAPI.md`.
+
+## Android
+
+`android/` is a Gradle project around the CMake project.
+It needs the Android SDK, NDK, and CMake, `ANDROID_HOME` and `ANDROID_NDK_ROOT`, and the Rust Android targets:
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+```
+
+There is no `gradlew` script in the repository, so use an installed Gradle:
+
+```sh
+cd android
+gradle installDebug
+```
+
+`android/run-android.ps1` (add `-Release` for a release build) starts an emulator if none is running, installs, and launches the app.
+It expects Gradle 9.2.1 under `~/.gradle` and an emulator named `Medium_Phone_API_37.0`.
+
+The first build is slow, because Slint and the Skia renderer are compiled from source.
+View the application's logs with `adb logcat -s slint`.
+The release APK is signed with the debug key, so it is for your own devices only.
+
+To target more ABIs, add them to `abiFilters` in `android/build.gradle.kts`
+and install the matching Rust targets (`armv7-linux-androideabi`, `i686-linux-android`).
+See the [Slint Android guide](https://docs.slint.dev/latest/docs/slint/guide/platforms/mobile/android/).
+
+## Test Server
+
+The server at `127.0.0.1:8080` is a test server.
+It is fine to mess up the schedule on it, for example by saving entries while testing.
+
+Debug builds use the test server.
+Release builds use the live server at `https://sartorra.ca/scheduler`, so don't save test data from them.
+
+On an Android emulator or device, `127.0.0.1` is the emulator or device itself, so a debug build can't reach the test server on the PC by default.
+Forward the port first, and again after the emulator restarts or the device reconnects:
+
+```sh
+adb reverse tcp:8080 tcp:8080
 ```
 
 ## Live Preview
@@ -69,7 +117,7 @@ Use live preview only during development, and keep it out of the build files.
 - Check `.slint` changes without a full build with `slint-viewer --check .`.
 - Look at a render before you call UI work done:
   use the plugin's preview, or a screenshot of the live-preview application.
-- When the UI changes visibly, update the screenshots in `README.md`.
+- When the UI changes visibly, update the feature list in `README.md`, and any screenshots there.
 - Format changed `.slint` files with `slint-lsp format -i <file>`.
 
 ## Writing C++ Code
@@ -77,3 +125,41 @@ Use live preview only during development, and keep it out of the build files.
 - Document classes, functions, and members declared in header files (`.h`/`.hpp`) with Doxygen comments.
 - Use `///` or `/** ... */` style, documenting purpose, parameters (`@param`), and return values (`@return`) where non-obvious.
 - Keep implementation files (`.cpp`) free of Doxygen comments; put the documentation on the declaration in the header.
+
+## Creating a New Component
+
+A component pairs a `.slint` UI piece in `ui/` with a C++ wiring class in `src/components/<name>/`.
+`src/components/login/` (`login.h`/`login.cpp`, wired to `ui/login-popup.slint`) is the worked example — copy its shape for new components.
+
+### UI (`ui/`)
+
+- Add `ui/<feature>.slint` (kebab-case filename) exporting a PascalCase `component <Feature> inherits <Base>`.
+- Import shared design tokens and types from `types.slint` (e.g. the `Theme` global, the `ScheduleItem` struct) instead of redefining them.
+- Expose state the C++ side needs with `in-out property`, read-only input with `in property`, and events with `callback <name>(...)`. Keep purely internal state as a plain `property`.
+- `import { <Feature> } from "<feature>.slint";` into `ui/app-window.slint`, instantiate it, and give it a `:=` id if `AppWindow` needs to call functions on it (e.g. `login-popup := LoginPopup { ... }`).
+- Callbacks don't propagate automatically: catch the child's `callback => { ... }` in `app-window.slint` and re-raise it as an `AppWindow`-level `callback`/property if C++ needs it.
+- Slint converts kebab-case `.slint` identifiers to snake_case C++ members: a `callback login-requested` becomes `on_login_requested`, an `in-out property <bool> is-loading` becomes `set_is_loading`/`get_is_loading`, and a `public function close-login` becomes `invoke_close_login`.
+
+### Logic (`src/components/<name>/`)
+
+- Create `<name>.h` and `<name>.cpp` defining a `<Feature>Controller` class in `namespace scheduler::components`.
+- Header: `#pragma once`, `#include "app-window.h"` (the generated header for the root component) plus any service headers; document the class and constructor with Doxygen per the convention above.
+- Constructor takes `slint::ComponentHandle<AppWindow> ui` plus references to any services it needs, and stores a `slint::ComponentWeakHandle<AppWindow>` member (not a strong handle, to avoid keeping the window alive via a reference cycle).
+- In the constructor body, call `ui->on_<callback>([this](...){ ... })` for each `.slint` callback the controller reacts to.
+- Do blocking or network work on a detached `std::thread` (convert `slint::SharedString` arguments to `std::string` before capturing — they aren't safe to hold across threads), then marshal results back with `slint::invoke_from_event_loop([...]{ ... })`, using `ui_.lock()` inside it to safely re-obtain the handle before touching the UI.
+- Mutate UI state with `(*ui)->set_<property>(...)` and trigger `public function`s with `(*ui)->invoke_<function>(...)`.
+
+### Services
+
+- Keep HTTP calls, persistence, and other business logic in their own class under `src/<domain>/` in `namespace scheduler::<domain>` (e.g. `scheduler::auth::AuthService` in `src/auth/`), independent of the Slint-aware controller.
+- The controller takes a reference to the service and calls into it; it doesn't own the service's lifetime.
+
+### Build (`CMakeLists.txt`)
+
+- `.slint` files need no CMake changes — `slint_target_sources(my_application .)` picks up anything reachable via `import` from `ui/app-window.slint` (the file `slint-project.json` designates as `"main"`).
+- Add the new `.cpp` to the `scheduler_sources` list in the root `CMakeLists.txt`. It's an explicit list, not a glob, so new files are silently excluded from the build until added.
+
+### Wiring (`src/main.cpp`)
+
+- Construct the backing service(s) first, then the controller: `scheduler::components::<Feature>Controller <name>(ui, service);`.
+- Do this before `ui->run();`, and keep the controller alive on `main`'s stack for the life of the app.
