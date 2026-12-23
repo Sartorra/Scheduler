@@ -42,3 +42,19 @@ build
 
 # Android .cxx
 android/.cxx/**
+
+
+# Files the app writes: session token, saved keys and cached schedule
+session.json
+key.json
+schedule_cache.json
+release-session.json
+release-key.json
+release-schedule_cache.json
+
+# Machine-specific Android SDK path
+local.properties
+
+# Android signing keys
+*.jks
+*.keystore
