@@ -1,0 +1,194 @@
+import { Button, VerticalBox, HorizontalBox, Date } from "std-widgets.slint";
+import { Theme, CalendarDay } from "types.slint";
+
+component DayCell inherits Rectangle {
+    in property <CalendarDay> info;
+    in property <bool> is-picked;
+
+    callback clicked();
+
+    width: 40px;
+    height: 40px;
+    // The outlines sit around the fill, so they stay visible on an amber day.
+    border-radius: 8px;
+    border-width: root.is-picked ? 3px : root.info.is-today ? 1px : 0px;
+    border-color: root.is-picked ? Theme.foreground : Theme.muted-foreground;
+
+    accessible-role: button;
+    accessible-label: root.info.day + (root.info.has-events ? ", has events" : "") + (root.info.is-today ? ", today" : "");
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    // Amber differs from the card in brightness as well as hue, and the
+    // underline marks the day without relying on colour at all.
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 5px;
+        // Amber is faint against a light card without an edge.
+        border-width: root.info.has-events && !Theme.dark ? 1px : 0px;
+        border-color: #18181b;
+        background: root.info.has-events ? #f59e0b : touch.has-hover ? Theme.card-hover : transparent;
+
+        Text {
+            text: root.info.day;
+            color: root.info.has-events ? #18181b : Theme.foreground;
+            font-size: 14px;
+            font-weight: root.info.has-events || root.info.is-today ? 700 : 400;
+        }
+
+        if root.info.has-events: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - 6px;
+            width: 16px;
+            height: 3px;
+            background: #18181b;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component CalendarPopup inherits PopupWindow {
+    close-policy: PopupClosePolicy.no-auto-close;
+
+    in property <string> heading;
+    in property <int> year;
+    in property <int> month;
+    // Six weeks from Sunday; day 0 is a blank outside the month.
+    in property <[CalendarDay]> days;
+    in property <Date> viewed-date;
+
+    // Starts as the day on screen; the popup is created anew each time it opens.
+    property <Date> picked: root.viewed-date;
+
+    callback month-step(int /* months */);
+    callback accepted(Date);
+
+    // Backdrop dimming the main window behind the popup
+    Rectangle {
+        background: #000000.transparentize(0.45);
+
+        VerticalLayout {
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    background: Theme.card-background;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalBox {
+                        padding: 12px;
+                        spacing: 8px;
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 4px;
+
+                            Button {
+                                text: "<<";
+                                accessible-label: "Previous year";
+                                clicked => { root.month-step(-12); }
+                            }
+
+                            Button {
+                                text: "<";
+                                accessible-label: "Previous month";
+                                clicked => { root.month-step(-1); }
+                            }
+
+                            Text {
+                                text: root.heading;
+                                color: Theme.foreground;
+                                font-weight: 700;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            Button {
+                                text: ">";
+                                accessible-label: "Next month";
+                                clicked => { root.month-step(1); }
+                            }
+
+                            Button {
+                                text: ">>";
+                                accessible-label: "Next year";
+                                clicked => { root.month-step(12); }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 304px;
+                            height: 20px;
+
+                            for weekday[i] in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]: Text {
+                                x: i * 44px;
+                                width: 40px;
+                                text: weekday;
+                                color: Theme.muted-foreground;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 304px;
+                            height: 260px;
+
+                            for info[i] in root.days: Rectangle {
+                                x: mod(i, 7) * 44px;
+                                y: floor(i / 7) * 44px;
+                                width: 40px;
+                                height: 40px;
+
+                                if info.day > 0: DayCell {
+                                    info: info;
+                                    is-picked: root.picked.year == root.year && root.picked.month == root.month
+                                        && root.picked.day == info.day;
+                                    clicked => {
+                                        root.picked = { year: root.year, month: root.month, day: info.day };
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalBox {
+                            padding: 0px;
+                            spacing: 8px;
+
+                            Button {
+                                text: "Cancel";
+                                min-height: 40px;
+                                horizontal-stretch: 1;
+                                clicked => { root.close(); }
+                            }
+
+                            Button {
+                                text: "OK";
+                                primary: true;
+                                min-height: 40px;
+                                horizontal-stretch: 1;
+                                clicked => {
+                                    root.accepted(root.picked);
+                                    root.close();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

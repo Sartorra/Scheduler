@@ -1,0 +1,61 @@
+import { ScrollView, Date } from "std-widgets.slint";
+import { QuickAddPanel } from "quick-add.slint";
+
+export component QuickAddPopup inherits PopupWindow {
+    close-policy: PopupClosePolicy.no-auto-close;
+
+    in-out property <string> event-title;
+    in-out property <Date> event-date;
+    in property <Date> viewed-date;
+    in property <string> viewed-label;
+    in-out property <int> start-minutes: -1;
+    in-out property <int> end-minutes: -1;
+    in-out property <bool> end-chosen: false;
+    in-out property <string> event-location;
+    in property <bool> is-saving: false;
+    in property <string> error-message: "";
+
+    callback add-event(string, int, int, string);
+
+    // Backdrop dimming the main window behind the popup
+    Rectangle {
+        background: #000000.transparentize(0.45);
+
+        ScrollView {
+            width: 100%;
+            height: 100%;
+
+            VerticalLayout {
+                alignment: center;
+                padding: 20px;
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    QuickAddPanel {
+                        max-width: 400px;
+                        horizontal-stretch: 1;
+                        closable: true;
+                        event-title <=> root.event-title;
+                        event-date <=> root.event-date;
+                        viewed-date: root.viewed-date;
+                        viewed-label: root.viewed-label;
+                        start-minutes <=> root.start-minutes;
+                        end-minutes <=> root.end-minutes;
+                        end-chosen <=> root.end-chosen;
+                        event-location <=> root.event-location;
+                        is-saving: root.is-saving;
+                        error-message: root.error-message;
+
+                        add-event(title, start, end, location) => {
+                            root.add-event(title, start, end, location);
+                        }
+                        close-requested => {
+                            root.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
