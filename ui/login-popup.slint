@@ -3,14 +3,40 @@ import { Button, LineEdit, VerticalBox, HorizontalBox, ScrollView, Palette, Chec
 export component LoginPopup inherits PopupWindow {
     close-policy: PopupClosePolicy.no-auto-close;
 
-    in-out property <string> email;
+    in-out property <bool> is-register-mode: false;
+    in-out property <string> username;
     in-out property <string> password;
+    in-out property <string> confirm-password;
     in-out property <bool> remember-me: true;
     in-out property <bool> is-loading: false;
     in-out property <string> error-message: "";
+    in-out property <bool> reset-pulse: false;
 
-    callback login-requested(string /* email */, string /* password */, bool /* remember */);
+    property <bool> passwords-mismatch: root.is-register-mode
+        && root.confirm-password != ""
+        && root.password != root.confirm-password;
+
+    callback login-requested(string /* username */, string /* password */, bool /* remember */);
+    callback register-requested(string /* username */, string /* password */, bool /* remember */);
     callback cancel-requested();
+
+    changed reset-pulse => {
+        root.switch-to-sign-in();
+    }
+
+    function switch-to-sign-in() {
+        root.is-register-mode = false;
+        root.password = "";
+        root.confirm-password = "";
+        root.error-message = "";
+    }
+
+    function switch-to-register() {
+        root.is-register-mode = true;
+        root.password = "";
+        root.confirm-password = "";
+        root.error-message = "";
+    }
 
     // Backdrop dimming the main window behind the popup
     Rectangle {
@@ -48,7 +74,7 @@ export component LoginPopup inherits PopupWindow {
                                 spacing: 6px;
 
                                 Text {
-                                    text: "Welcome Back";
+                                    text: root.is-register-mode ? "Create Account" : "Welcome Back";
                                     font-size: 24px;
                                     font-weight: 700;
                                     color: Palette.foreground;
@@ -56,7 +82,7 @@ export component LoginPopup inherits PopupWindow {
                                 }
 
                                 Text {
-                                    text: "Sign in to access your schedule";
+                                    text: root.is-register-mode ? "Register to start scheduling" : "Sign in to access your schedule";
                                     font-size: 14px;
                                     color: Palette.foreground.transparentize(0.35);
                                     horizontal-alignment: center;
@@ -82,21 +108,21 @@ export component LoginPopup inherits PopupWindow {
                                 }
                             }
 
-                            // Email Input
+                            // Username Input
                             VerticalBox {
                                 padding: 0px;
                                 spacing: 6px;
 
                                 Text {
-                                    text: "Email";
+                                    text: "Username";
                                     font-size: 13px;
                                     font-weight: 600;
                                     color: Palette.foreground;
                                 }
 
-                                email-input := LineEdit {
-                                    text <=> root.email;
-                                    placeholder-text: "you@example.com";
+                                username-input := LineEdit {
+                                    text <=> root.username;
+                                    placeholder-text: "Enter your username";
                                     input-type: InputType.text;
                                     min-height: 42px;
                                     enabled: !root.is-loading;
@@ -125,15 +151,47 @@ export component LoginPopup inherits PopupWindow {
                                     min-height: 42px;
                                     enabled: !root.is-loading;
                                     accepted => {
-                                        if (!root.is-loading && root.email != "" && root.password != "") {
-                                            root.login-requested(root.email, root.password, root.remember-me);
+                                        if (!root.is-register-mode && !root.is-loading && root.username != "" && root.password != "") {
+                                            root.login-requested(root.username, root.password, root.remember-me);
                                         }
                                     }
                                 }
                             }
 
+                            // Confirm Password Input (register mode only)
+                            if root.is-register-mode : VerticalBox {
+                                padding: 0px;
+                                spacing: 6px;
+
+                                Text {
+                                    text: "Confirm Password";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Palette.foreground;
+                                }
+
+                                confirm-password-input := LineEdit {
+                                    text <=> root.confirm-password;
+                                    placeholder-text: "";
+                                    input-type: InputType.password;
+                                    min-height: 42px;
+                                    enabled: !root.is-loading;
+                                    accepted => {
+                                        if (!root.is-loading && root.username != "" && root.password != "" && !root.passwords-mismatch) {
+                                            root.register-requested(root.username, root.password, root.remember-me);
+                                        }
+                                    }
+                                }
+
+                                if root.passwords-mismatch : Text {
+                                    text: "Passwords do not match";
+                                    color: #ff6b6b;
+                                    font-size: 12px;
+                                }
+                            }
+
                             // Remember Me Row
-                            CheckBox {
+                            if !root.is-register-mode : CheckBox {
                                 text: "Keep me signed in";
                                 checked <=> root.remember-me;
                                 enabled: !root.is-loading;
@@ -150,20 +208,46 @@ export component LoginPopup inherits PopupWindow {
                                     enabled: !root.is-loading;
                                     clicked => {
                                         root.cancel-requested();
+                                        root.switch-to-sign-in();
                                         root.close();
                                     }
                                 }
 
                                 Button {
-                                    text: root.is-loading ? "Signing in..." : "Sign In";
+                                    text: root.is-loading
+                                        ? (root.is-register-mode ? "Creating account..." : "Signing in...")
+                                        : (root.is-register-mode ? "Register" : "Sign In");
                                     primary: true;
                                     min-height: 44px;
                                     horizontal-stretch: 1;
-                                    enabled: !root.is-loading && root.email != "" && root.password != "";
+                                    enabled: !root.is-loading && root.username != "" && root.password != ""
+                                        && (!root.is-register-mode || (root.confirm-password != "" && !root.passwords-mismatch));
                                     clicked => {
                                         root.error-message = "";
-                                        root.login-requested(root.email, root.password, root.remember-me);
+                                        if (root.is-register-mode) {
+                                            root.register-requested(root.username, root.password, root.remember-me);
+                                        } else {
+                                            root.login-requested(root.username, root.password, root.remember-me);
+                                        }
                                     }
+                                }
+                            }
+
+                            // Mode Switch Link
+                            TouchArea {
+                                clicked => {
+                                    if (root.is-register-mode) {
+                                        root.switch-to-sign-in();
+                                    } else {
+                                        root.switch-to-register();
+                                    }
+                                }
+
+                                Text {
+                                    text: root.is-register-mode ? "Already have an account? Sign in" : "Need an account? Register";
+                                    font-size: 13px;
+                                    horizontal-alignment: center;
+                                    color: Palette.accent-background;
                                 }
                             }
                         }

@@ -20,6 +20,7 @@ export component AppWindow inherits Window {
     in-out property <bool> is-syncing: false;
     in-out property <bool> login-loading: false;
     in-out property <string> login-error: "";
+    in-out property <bool> login-reset-pulse: false;
     in-out property <int> selected-index: 0;
 
     in-out property <[ScheduleItem]> schedule-items: [
@@ -28,7 +29,8 @@ export component AppWindow inherits Window {
         { id: "3", title: "Client Schedule Sync", time-range: "02:30 PM - 03:15 PM", location: "Conference Room A", category-color: #f59e0b, completed: false },
     ];
 
-    callback login-requested(string, string, bool);
+    callback login-requested(string /* username */, string /* password */, bool /* remember */);
+    callback register-requested(string /* username */, string /* password */, bool /* remember */);
     callback refresh-schedule();
     callback prev-day();
     callback next-day();
@@ -41,6 +43,10 @@ export component AppWindow inherits Window {
 
     public function close-login() {
         login-popup.close();
+    }
+
+    public function reset-login-form() {
+        root.login-reset-pulse = !root.login-reset-pulse;
     }
 
     VerticalBox {
@@ -170,10 +176,16 @@ export component AppWindow inherits Window {
         height: root.height;
         is-loading: root.login-loading;
         error-message: root.login-error;
+        reset-pulse: root.login-reset-pulse;
 
-        login-requested(email, password, remember) => {
+        login-requested(username, password, remember) => {
             root.login-error = "";
-            root.login-requested(email, password, remember);
+            root.login-requested(username, password, remember);
+        }
+
+        register-requested(username, password, remember) => {
+            root.login-error = "";
+            root.register-requested(username, password, remember);
         }
     }
 }

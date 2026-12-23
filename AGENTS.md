@@ -71,3 +71,9 @@ Use live preview only during development, and keep it out of the build files.
   use the plugin's preview, or a screenshot of the live-preview application.
 - When the UI changes visibly, update the screenshots in `README.md`.
 - Format changed `.slint` files with `slint-lsp format -i <file>`.
+
+## Writing C++ Code
+
+- Document classes, functions, and members declared in header files (`.h`/`.hpp`) with Doxygen comments.
+- Use `///` or `/** ... */` style, documenting purpose, parameters (`@param`), and return values (`@return`) where non-obvious.
+- Keep implementation files (`.cpp`) free of Doxygen comments; put the documentation on the declaration in the header.
