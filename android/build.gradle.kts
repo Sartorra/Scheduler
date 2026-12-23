@@ -30,6 +30,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Debug key: installs on your own devices. A store release needs its own key.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
