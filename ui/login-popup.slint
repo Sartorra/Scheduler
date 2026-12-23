@@ -1,4 +1,5 @@
-import { Button, LineEdit, VerticalBox, HorizontalBox, ScrollView, Palette, CheckBox } from "std-widgets.slint";
+import { Button, LineEdit, VerticalBox, HorizontalBox, ScrollView, CheckBox } from "std-widgets.slint";
+import { Theme } from "types.slint";
 
 export component LoginPopup inherits PopupWindow {
     close-policy: PopupClosePolicy.no-auto-close;
@@ -57,10 +58,10 @@ export component LoginPopup inherits PopupWindow {
                     Rectangle {
                         max-width: 400px;
                         horizontal-stretch: 1;
-                        background: Palette.alternate-background;
+                        background: Theme.card-background;
                         border-radius: 12px;
                         border-width: 1px;
-                        border-color: Palette.border;
+                        border-color: Theme.border;
                         drop-shadow-blur: 24px;
                         drop-shadow-color: #000000.transparentize(0.6);
 
@@ -77,14 +78,14 @@ export component LoginPopup inherits PopupWindow {
                                     text: root.is-register-mode ? "Create Account" : "Welcome Back";
                                     font-size: 24px;
                                     font-weight: 700;
-                                    color: Palette.foreground;
+                                    color: Theme.foreground;
                                     horizontal-alignment: center;
                                 }
 
                                 Text {
                                     text: root.is-register-mode ? "Register to start scheduling" : "Sign in to access your schedule";
                                     font-size: 14px;
-                                    color: Palette.foreground.transparentize(0.35);
+                                    color: Theme.muted-foreground;
                                     horizontal-alignment: center;
                                     wrap: word-wrap;
                                 }
@@ -101,7 +102,7 @@ export component LoginPopup inherits PopupWindow {
                                     padding: 10px;
                                     Text {
                                         text: root.error-message;
-                                        color: #ff6b6b;
+                                        color: Theme.error;
                                         font-size: 13px;
                                         wrap: word-wrap;
                                     }
@@ -117,7 +118,7 @@ export component LoginPopup inherits PopupWindow {
                                     text: "Username";
                                     font-size: 13px;
                                     font-weight: 600;
-                                    color: Palette.foreground;
+                                    color: Theme.foreground;
                                 }
 
                                 username-input := LineEdit {
@@ -141,7 +142,7 @@ export component LoginPopup inherits PopupWindow {
                                     text: "Password";
                                     font-size: 13px;
                                     font-weight: 600;
-                                    color: Palette.foreground;
+                                    color: Theme.foreground;
                                 }
 
                                 password-input := LineEdit {
@@ -167,7 +168,7 @@ export component LoginPopup inherits PopupWindow {
                                     text: "Confirm Password";
                                     font-size: 13px;
                                     font-weight: 600;
-                                    color: Palette.foreground;
+                                    color: Theme.foreground;
                                 }
 
                                 confirm-password-input := LineEdit {
@@ -185,7 +186,7 @@ export component LoginPopup inherits PopupWindow {
 
                                 if root.passwords-mismatch : Text {
                                     text: "Passwords do not match";
-                                    color: #ff6b6b;
+                                    color: Theme.error;
                                     font-size: 12px;
                                 }
                             }
@@ -247,7 +248,7 @@ export component LoginPopup inherits PopupWindow {
                                     text: root.is-register-mode ? "Already have an account? Sign in" : "Need an account? Register";
                                     font-size: 13px;
                                     horizontal-alignment: center;
-                                    color: Palette.accent-background;
+                                    color: Theme.accent;
                                 }
                             }
                         }

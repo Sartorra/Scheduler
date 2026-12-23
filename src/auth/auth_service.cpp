@@ -3,10 +3,10 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <system_error>
 #include <utility>
 
+#include "crypto/e2e.h"
 #include "json/json.hpp"
 
 namespace scheduler::auth {
@@ -67,10 +67,6 @@ std::optional<AuthError> validate_credentials(const std::string& username, const
         return make_validation_error("username and password must not be empty");
     }
 
-    if(AuthService::password_exceeds_limit(password)) {
-        return make_validation_error("password must be at most 72 bytes");
-    }
-
     return std::nullopt;
 }
 
@@ -94,10 +90,6 @@ std::string AuthService::build_url(const std::string& path) const {
     return base_url_ + path;
 }
 
-bool AuthService::password_exceeds_limit(const std::string& password) {
-    return password.size() > kMaxPasswordBytes;
-}
-
 RegisterResult AuthService::register_account(const std::string& username, const std::string& password) const {
     RegisterResult result;
 
@@ -106,9 +98,10 @@ RegisterResult AuthService::register_account(const std::string& username, const 
         return result;
     }
 
+    // The server only ever gets the derived login secret.
     const nlohmann::json request_body = {
         {"username", username},
-        {"password", password},
+        {"password", scheduler::crypto::derive_login_secret(username, password)},
     };
 
     const net::HttpsResponse response = http_.post_json(build_url("/register"), request_body.dump(), {});
@@ -152,7 +145,7 @@ LoginResult AuthService::login(const std::string& username, const std::string& p
 
     const nlohmann::json request_body = {
         {"username", username},
-        {"password", password},
+        {"password", scheduler::crypto::derive_login_secret(username, password)},
     };
 
     const net::HttpsResponse response = http_.post_json(build_url("/login"), request_body.dump(), {});
@@ -163,7 +156,6 @@ LoginResult AuthService::login(const std::string& username, const std::string& p
     }
     nlohmann::json body;
     const bool parsed = try_parse_json(response.body, body);
-    std::cout << "Got response! " << body.dump() << "\n";
     if(response.status_code == 200) {
         if(!parsed || !body.contains("token") || !body["token"].is_string() || !body.contains("expires_at")) {
             result.error = make_parse_error();
@@ -183,6 +175,8 @@ LoginResult AuthService::login(const std::string& username, const std::string& p
         session.username = username;
         session.token = result.token;
         session.expires_at = result.expires_at;
+        session.seed = scheduler::crypto::derive_seed(username, password);
+        session.persisted = remember_me;
 
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -261,7 +255,7 @@ HealthResult AuthService::check_session() {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             had_session = session_.authenticated;
-            session_ = AuthSession{};
+            reset_session_locked();
         }
         if(had_session) {
             clear_session_file();
@@ -274,9 +268,15 @@ HealthResult AuthService::check_session() {
 void AuthService::logout() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        session_ = AuthSession{};
+        reset_session_locked();
     }
     clear_session_file();
+}
+
+void AuthService::reset_session_locked() {
+    scheduler::crypto::wipe(session_.key);
+    scheduler::crypto::wipe(session_.seed);
+    session_ = AuthSession{};
 }
 
 bool AuthService::is_authenticated() const {
@@ -326,12 +326,36 @@ bool AuthService::load_persisted_session() {
     }
 
     session.authenticated = true;
+    session.persisted = true;
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
         session_ = session;
     }
 
+    // An earlier version kept the key in this file.
+    if(body.contains("key")) {
+        save_session_to_disk(session);
+    }
+
+    return true;
+}
+
+bool AuthService::set_seed(const std::string& token, const std::string& seed) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!session_.authenticated || session_.token != token) {
+        return false;
+    }
+    session_.seed = seed;
+    return true;
+}
+
+bool AuthService::set_key(const std::string& token, const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!session_.authenticated || session_.token != token) {
+        return false;
+    }
+    session_.key = key;
     return true;
 }
 

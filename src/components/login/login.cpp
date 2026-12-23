@@ -21,7 +21,7 @@ LoginController::LoginController(slint::ComponentHandle<AppWindow> ui, scheduler
             std::cout << "Attempting to login." << std::endl;
             auto result = auth_service_.login(username, password, remember_me);
 
-            slint::invoke_from_event_loop([this, result = std::move(result)]() {
+            slint::invoke_from_event_loop([this, result = std::move(result), username]() {
                 auto ui = ui_.lock();
                 if(!ui) {
                     return;
@@ -31,7 +31,9 @@ LoginController::LoginController(slint::ComponentHandle<AppWindow> ui, scheduler
 
                 if(result.success) {
                     (*ui)->set_is_authenticated(true);
+                    (*ui)->set_current_username(slint::SharedString(username));
                     (*ui)->invoke_close_login();
+                    (*ui)->invoke_unlock_requested();
                 } else {
                     (*ui)->set_login_error(slint::SharedString(result.error.message));
                 }
@@ -63,7 +65,7 @@ LoginController::LoginController(slint::ComponentHandle<AppWindow> ui, scheduler
             // same credentials to leave the user signed in without retyping anything.
             auto login_result = auth_service_.login(username, password, remember_me);
 
-            slint::invoke_from_event_loop([this, login_result = std::move(login_result)]() {
+            slint::invoke_from_event_loop([this, login_result = std::move(login_result), username]() {
                 auto ui = ui_.lock();
                 if(!ui) {
                     return;
@@ -72,7 +74,9 @@ LoginController::LoginController(slint::ComponentHandle<AppWindow> ui, scheduler
 
                 if(login_result.success) {
                     (*ui)->set_is_authenticated(true);
+                    (*ui)->set_current_username(slint::SharedString(username));
                     (*ui)->invoke_close_login();
+                    (*ui)->invoke_unlock_requested();
                 } else {
                     (*ui)->invoke_reset_login_form();
                     (*ui)->set_login_error(slint::SharedString("Account created! Please sign in with your password."));

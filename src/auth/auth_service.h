@@ -2,7 +2,6 @@
 
 #include "net/https_client.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -55,6 +54,12 @@ struct AuthSession {
     std::string username;
     std::string token;
     std::int64_t expires_at = 0;
+    /// Raw key that encrypts schedule text; see crypto/e2e.h. Empty while locked.
+    std::string key;
+    /// Derived from the password; with the PIN it makes the key.
+    std::string seed;
+    /// True if the session is saved to disk ("Keep me signed in").
+    bool persisted = false;
 };
 
 class AuthService {
@@ -74,8 +79,14 @@ class AuthService {
 
         bool load_persisted_session();
 
-        static constexpr std::size_t kMaxPasswordBytes = 72;
-        static bool password_exceeds_limit(const std::string& password);
+        /// Restores the seed of a session loaded from disk.
+        /// @return False if that is no longer the current session.
+        bool set_seed(const std::string& token, const std::string& seed);
+
+        /// Unlocks the session with its encryption key, which is only kept in memory.
+        /// @param token Token of the session the key was made for.
+        /// @return False if that is no longer the current session.
+        bool set_key(const std::string& token, const std::string& key);
 
     private:
         std::string base_url_;
@@ -88,6 +99,8 @@ class AuthService {
         std::string build_url(const std::string& path) const;
         bool save_session_to_disk(const AuthSession& session) const;
         void clear_session_file() const;
+        /// Forgets the session and wipes its key. The caller holds mutex_.
+        void reset_session_locked();
 };
 
 }

@@ -10,6 +10,7 @@ namespace scheduler::components {
 /// `login-loading` / `login-error` / `is-authenticated` properties. Handles
 /// both signing in and registering a new account (register is chained into
 /// an automatic login, since the server does not log the user in itself).
+/// A successful login fires `unlock-requested`, which asks for the PIN.
 class LoginController {
     public:
         /// @param ui UI handle whose `login-requested` and `register-requested` callbacks are wired up.
