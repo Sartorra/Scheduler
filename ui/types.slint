@@ -1,11 +1,43 @@
+import { Palette } from "std-widgets.slint";
+
+// The colors of one system scheme, when the platform provides its own.
+export struct ThemeColors {
+    background: color,
+    card-background: color,
+    card-hover: color,
+    border: color,
+    foreground: color,
+    muted-foreground: color,
+    accent: color,
+}
+
+// Follows the system's light or dark setting. The colors are those of the
+// widget style, unless has-system-colors says to use the ones set from C++.
 export global Theme {
-    out property <color> background: #18181b;
-    out property <color> card-background: #27272a;
-    out property <color> card-hover: #2e2e32;
-    out property <color> border: #3f3f46;
-    out property <color> foreground: #f4f4f5;
-    out property <color> muted-foreground: #a1a1aa;
-    out property <color> accent: #3b82f6;
+    in property <bool> has-system-colors;
+    in property <ThemeColors> light-colors;
+    in property <ThemeColors> dark-colors;
+
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    property <ThemeColors> system: root.dark ? root.dark-colors : root.light-colors;
+
+    out property <brush> background: root.has-system-colors ? root.system.background : Palette.background;
+    out property <brush> card-background: root.has-system-colors ? root.system.card-background : Palette.alternate-background;
+    out property <brush> card-hover: root.has-system-colors ? root.system.card-hover
+        : root.dark ? Palette.alternate-background.brighter(20%) : Palette.alternate-background.darker(5%);
+    out property <brush> border: root.has-system-colors ? root.system.border : Palette.border;
+    out property <brush> foreground: root.has-system-colors ? root.system.foreground : Palette.foreground;
+    out property <brush> muted-foreground: root.has-system-colors ? root.system.muted-foreground
+        : Palette.foreground.transparentize(0.35);
+    out property <brush> accent: root.has-system-colors ? root.system.accent : Palette.accent-background;
+    out property <color> error: root.dark ? #ff6b6b : #b3261e;
+}
+
+export struct CalendarDay {
+    // 0 for a blank cell outside the month.
+    day: int,
+    has-events: bool,
+    is-today: bool,
 }
 
 export struct ScheduleItem {
