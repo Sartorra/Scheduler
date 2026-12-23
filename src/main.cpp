@@ -2,62 +2,53 @@
 #include "private/slint_item_tree.h"
 
 #include "auth/auth_service.h"
+#include "components/account/account.h"
+#include "components/confirm/confirm.h"
+#include "components/entry/entry.h"
 #include "components/login/login.h"
+#include "components/pin/pin.h"
+#include "components/schedule/schedule.h"
+#include "components/theme/theme.h"
+#include "net/https_client.h"
+#include "schedule_handler/schedule_service.h"
+#include "vault/key_store.h"
 
 #include <curl/curl.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <thread>
 
 namespace {
 
-size_t write_callback(void *contents, size_t size, size_t nmemb, void *userp) {
-    const size_t total_size = size * nmemb;
-    auto *buffer = static_cast<std::string *>(userp);
-    buffer->append(static_cast<const char *>(contents), total_size);
-    return total_size;
+// Logs whether the server this build talks to can be reached.
+void check_server_health(std::string url) {
+    std::thread([url = std::move(url)]() {
+        const scheduler::net::HttpsResponse response = scheduler::net::HttpsClient().get(url);
+        std::string summary = "Server check OK: " + url;
+        if (!response.ok()) {
+            const std::string reason = response.error.empty()
+                ? "HTTP " + std::to_string(response.status_code)
+                : response.error;
+            summary = "Server check FAILED: " + url + " (" + reason + ")";
+        }
+#ifdef __ANDROID__
+        // Android discards stdout; `adb logcat -s slint` shows this.
+        __android_log_write(ANDROID_LOG_INFO, "slint", summary.c_str());
+#else
+        std::cout << summary << std::endl;
+#endif
+    }).detach();
 }
 
-void run_curl_smoke_test(slint::ComponentWeakHandle<AppWindow> weak_ui, std::string url) {
-    std::thread([weak_ui = std::move(weak_ui), url = std::move(url)]() {
-        std::string body;
-        std::string summary;
-        long http_code = 0;
-
-        CURL *curl = curl_easy_init();
-        if (!curl) {
-            summary = "libcurl test FAILED: curl_easy_init() returned null";
-        } else {
-            curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-            curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-            curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
-            curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
-            curl_easy_setopt(curl, CURLOPT_TIMEOUT, 15L);
-
-            const CURLcode res = curl_easy_perform(curl);
-            if (res == CURLE_OK) {
-                curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
-                summary = "libcurl test OK (HTTP " + std::to_string(http_code) +
-                          ", bytes=" + std::to_string(body.size()) + ")";
-            } else {
-                summary = std::string("libcurl test FAILED: ") + curl_easy_strerror(res);
-            }
-
-            curl_easy_cleanup(curl);
-        }
-
-        std::cout << summary << std::endl;
-
-        slint::invoke_from_event_loop([weak_ui, summary = std::move(summary)]() {
-            if (auto ui = weak_ui.lock()) {
-                // Replace `set_curl_status` with a property or callback in `AppWindow`
-                // if you want the result visible in your Slint UI.
-                // (*ui)->set_curl_status(slint::SharedString(summary));
-                (void)ui;
-                (void)summary;
-            }
-        });
-    }).detach();
+// Where to keep a file the app writes. On Android, MainActivity names the app's private directory.
+std::string data_path(const std::string& name) {
+    const char *directory = std::getenv("SCHEDULER_DATA_DIR");
+    const std::string file = SCHEDULER_DATA_PREFIX + name;
+    return directory ? std::string(directory) + "/" + file : file;
 }
 
 } // namespace
@@ -76,13 +67,27 @@ int main(int argc, char **argv)
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     slint::ComponentHandle<AppWindow> ui = AppWindow::create();
-    run_curl_smoke_test(slint::ComponentWeakHandle<AppWindow>(ui), "https://www.google.com");
+    scheduler::components::apply_system_colors(ui);
+    check_server_health(std::string(SCHEDULER_SERVER_URL) + "/health");
 
-    scheduler::auth::AuthService auth_service("http://127.0.0.1:8080", "session.json");
+    scheduler::auth::AuthService auth_service(SCHEDULER_SERVER_URL, data_path("session.json"));
     scheduler::components::LoginController login_controller(ui, auth_service);
+    scheduler::components::ConfirmController confirm_controller(ui);
+    scheduler::vault::KeyStore key_store(data_path("key.json"));
+    scheduler::components::AccountController account_controller(ui, auth_service, confirm_controller, key_store);
+    scheduler::components::PinController pin_controller(ui, auth_service, key_store);
     if (auth_service.load_persisted_session()) {
-        ui->set_is_authenticated(true);
+        pin_controller.restore();
     }
+    if (auth_service.is_authenticated()) {
+        ui->set_is_authenticated(true);
+        ui->set_current_username(slint::SharedString(auth_service.current_session().username));
+    }
+
+    scheduler::schedule_handler::ScheduleService schedule_service(SCHEDULER_SERVER_URL, auth_service, data_path("schedule_cache.json"));
+    schedule_service.load_persisted_cache();
+    scheduler::components::ScheduleController schedule_controller(ui, schedule_service, confirm_controller);
+    scheduler::components::EntryController entry_controller(ui, schedule_service, schedule_controller, confirm_controller);
 
     ui->run();
 

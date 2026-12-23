@@ -1,41 +1,144 @@
 import { Button, VerticalBox, Palette } from "std-widgets.slint";
 
-import { Button, VerticalBox, HorizontalBox, ListView } from "std-widgets.slint";
-import { Theme, ScheduleItem } from "types.slint";
+import { Button, VerticalBox, HorizontalBox, ListView, Date } from "std-widgets.slint";
+import { Theme, ScheduleItem, CalendarDay } from "types.slint";
+import { CalendarPopup } from "calendar-popup.slint";
 import { ScheduleCard } from "schedule-card.slint";
 import { QuickAddPanel } from "quick-add.slint";
+import { QuickAddPopup } from "quick-add-popup.slint";
 import { LoginPopup } from "login-popup.slint";
+import { PinPopup } from "pin-popup.slint";
+import { AccountPopup } from "account-popup.slint";
+import { ConfirmPopup } from "confirm-popup.slint";
+import { EntryPopup } from "entry-popup.slint";
 
+
+// C++ sets the system colors on it.
+export { Theme }
+
+// The day arrows, the date (which opens the calendar) and the Today button.
+component DateNav inherits HorizontalLayout {
+    in property <string> label;
+    in property <bool> is-today;
+
+    callback prev-day();
+    callback next-day();
+    callback today();
+    callback pick-date();
+
+    Button {
+        text: "<";
+        min-width: 38px;
+        min-height: 38px;
+        clicked => { root.prev-day(); }
+    }
+
+    Button {
+        text: root.label;
+        min-width: 110px;
+        min-height: 38px;
+        clicked => { root.pick-date(); }
+    }
+
+    Button {
+        text: ">";
+        min-width: 38px;
+        min-height: 38px;
+        clicked => { root.next-day(); }
+    }
+
+    Button {
+        text: "Today";
+        min-height: 38px;
+        enabled: !root.is-today;
+        clicked => { root.today(); }
+    }
+}
 
 export component AppWindow inherits Window {
     title: "Scheduler";
-    min-width: 320px;
-    min-height: 480px;
+    min-width: 360px;
+    min-height: 560px;
     preferred-width: 960px;
     preferred-height: 680px;
     background: Theme.background;
 
     in-out property <bool> is-authenticated: false;
+    in-out property <string> current-username: "";
     in-out property <string> current-date-label: "Today";
+    in-out property <bool> viewed-is-today: true;
+    // The month the calendar shows. See CalendarPopup.
+    in-out property <string> calendar-heading;
+    in-out property <int> calendar-year;
+    in-out property <int> calendar-month;
+    in-out property <[CalendarDay]> calendar-days;
     in-out property <bool> is-syncing: false;
     in-out property <bool> login-loading: false;
     in-out property <string> login-error: "";
     in-out property <bool> login-reset-pulse: false;
     in-out property <int> selected-index: 0;
+    in-out property <string> confirm-question: "";
+    // Quick Add draft, shared by the sidebar and the narrow-window popup.
+    in-out property <string> draft-title: "";
+    // Year 0 while not set: the event then goes on the day being viewed.
+    in-out property <Date> draft-date;
+    in-out property <Date> viewed-date;
+    // Minutes since midnight, -1 while not set.
+    in-out property <int> draft-start: -1;
+    in-out property <int> draft-end: -1;
+    // Until the user picks an end, it follows the start.
+    in-out property <bool> draft-end-chosen: false;
+    in-out property <string> draft-location: "";
+    in-out property <bool> is-saving: false;
+    in-out property <string> add-error: "";
 
-    in-out property <[ScheduleItem]> schedule-items: [
-        { id: "1", title: "Team Standup", time-range: "09:00 AM - 09:30 AM", location: "Zoom / Room B", category-color: #3b82f6, completed: true },
-        { id: "2", title: "API Integration Review", time-range: "11:00 AM - 12:00 PM", location: "Engineering", category-color: #10b981, completed: false },
-        { id: "3", title: "Client Schedule Sync", time-range: "02:30 PM - 03:15 PM", location: "Conference Room A", category-color: #f59e0b, completed: false },
-    ];
+    // Draft of the entry being edited, kept apart from the Quick Add draft.
+    in-out property <string> edit-title: "";
+    in-out property <Date> edit-date;
+    in-out property <int> edit-start: -1;
+    in-out property <int> edit-end: -1;
+    in-out property <string> edit-location: "";
+    in-out property <string> edit-hint: "";
+    in-out property <string> edit-error: "";
+    in-out property <bool> is-entry-busy: false;
+    in-out property <bool> is-entry-deleting: false;
+
+    in-out property <[ScheduleItem]> schedule-items;
+
+    // See PinPopup.
+    in-out property <bool> pin-can-remember;
+    in-out property <bool> pin-can-cancel;
+    in-out property <bool> pin-loading;
+    in-out property <string> pin-error;
+    in-out property <string> pin;
+    in-out property <bool> pin-remember: true;
 
     callback login-requested(string /* username */, string /* password */, bool /* remember */);
     callback register-requested(string /* username */, string /* password */, bool /* remember */);
+    callback logout-requested();
     callback refresh-schedule();
     callback prev-day();
     callback next-day();
+    callback today-requested();
+    callback date-selected(Date);
+    callback calendar-opened();
+    callback calendar-month-step(int /* months */);
     callback toggle-item-completed(int, string);
-    callback add-event-requested(string, string, string);
+    callback add-event-requested(string, int /* start */, int /* end */, string);
+    callback entry-open-requested(string /* id */);
+    callback entry-save-requested();
+    callback entry-delete-requested();
+    callback confirm-accepted();
+    callback confirm-rejected();
+    callback unlock-requested();
+    callback pin-submitted();
+    callback pin-cancelled();
+    callback reenter-pin-requested();
+
+    function open-calendar() {
+        root.calendar-opened();
+        calendar-popup.show();
+    }
 
     public function show-login() {
         login-popup.show();
@@ -45,8 +148,36 @@ export component AppWindow inherits Window {
         login-popup.close();
     }
 
+    public function show-pin() {
+        pin-popup.show();
+    }
+
+    public function close-pin() {
+        pin-popup.close();
+    }
+
     public function reset-login-form() {
         root.login-reset-pulse = !root.login-reset-pulse;
+    }
+
+    public function show-entry() {
+        entry-popup.show();
+    }
+
+    public function close-entry() {
+        entry-popup.close();
+    }
+
+    public function show-confirm() {
+        confirm-popup.show();
+    }
+
+    public function close-confirm() {
+        confirm-popup.close();
+    }
+
+    public function close-quick-add() {
+        quick-add-popup.close();
     }
 
     VerticalBox {
@@ -63,60 +194,44 @@ export component AppWindow inherits Window {
             background: Theme.card-background;
             border-width: 1px;
             border-color: Theme.border;
-            height: 60px;
+            // Phones draw the status bar over the top of the window.
+            height: 60px + root.safe-area-insets.top;
 
-            HorizontalBox {
-                padding-left: 16px;
-                padding-right: 16px;
-                spacing: 12px;
-                alignment: space-between;
-
-                HorizontalBox {
-                    padding: 0px;
-                    spacing: 8px;
-                    alignment: start;
-
-                    Button {
-                        text: "<";
-                        min-width: 38px;
-                        min-height: 38px;
-                        clicked => { root.prev-day(); }
-                    }
-
-                    Text {
-                        text: root.current-date-label;
-                        font-size: 17px;
-                        font-weight: 700;
-                        color: Theme.foreground;
-                        vertical-alignment: center;
-                        min-width: 90px;
-                        horizontal-alignment: center;
-                    }
-
-                    Button {
-                        text: ">";
-                        min-width: 38px;
-                        min-height: 38px;
-                        clicked => { root.next-day(); }
-                    }
-                }
+            VerticalLayout {
+                padding-top: root.safe-area-insets.top;
+                alignment: center;
 
                 HorizontalBox {
-                    padding: 0px;
-                    spacing: 8px;
+                    // Tighter on narrow windows, so that everything fits on one row.
+                    padding-left: root.width > 700px ? 16px : 8px;
+                    padding-right: root.width > 700px ? 16px : 8px;
+                    spacing: 4px;
 
-                    Button {
-                        text: root.is-syncing ? "Syncing..." : "Sync";
-                        min-height: 38px;
-                        enabled: !root.is-syncing;
-                        clicked => { root.refresh-schedule(); }
+                    DateNav {
+                        spacing: root.width > 700px ? 8px : 4px;
+                        label: root.current-date-label;
+                        is-today: root.viewed-is-today;
+                        prev-day => { root.prev-day(); }
+                        next-day => { root.next-day(); }
+                        today => { root.today-requested(); }
+                        pick-date => { root.open-calendar(); }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
                     }
 
                     Button {
                         text: root.is-authenticated ? "Account" : "Sign In";
                         primary: !root.is-authenticated;
                         min-height: 38px;
-                        clicked => { login-popup.show(); }
+                        clicked => {
+                            if (root.is-authenticated) {
+                                account-popup.show();
+                            } else {
+                                login-popup.show();
+                            }
+                        }
                     }
                 }
             }
@@ -152,20 +267,80 @@ export component AppWindow inherits Window {
                         ScheduleCard {
                             item: item;
                             is-selected: idx == root.selected-index;
-                            clicked => { root.selected-index = idx; }
+                            clicked => {
+                                root.selected-index = idx;
+                                root.entry-open-requested(item.id);
+                            }
                             toggle-completed => { root.toggle-item-completed(idx, item.id); }
                         }
                     }
+                }
+
+                if root.width <= 700px : Button {
+                    text: "+ Add Event";
+                    min-height: 42px;
+                    clicked => { quick-add-popup.show(); }
                 }
             }
 
             // Desktop Sidebar
             if root.width > 700px : QuickAddPanel {
                 width: 320px;
-                add-event(title, time, location) => {
-                    root.add-event-requested(title, time, location);
+                event-title <=> root.draft-title;
+                event-date <=> root.draft-date;
+                viewed-date: root.viewed-date;
+                viewed-label: root.current-date-label;
+                start-minutes <=> root.draft-start;
+                end-minutes <=> root.draft-end;
+                end-chosen <=> root.draft-end-chosen;
+                event-location <=> root.draft-location;
+                is-saving: root.is-saving;
+                error-message: root.add-error;
+                add-event(title, start, end, location) => {
+                    root.add-event-requested(title, start, end, location);
                 }
             }
+        }
+    }
+
+    quick-add-popup := QuickAddPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        event-title <=> root.draft-title;
+        event-date <=> root.draft-date;
+        viewed-date: root.viewed-date;
+        viewed-label: root.current-date-label;
+        start-minutes <=> root.draft-start;
+        end-minutes <=> root.draft-end;
+        end-chosen <=> root.draft-end-chosen;
+        event-location <=> root.draft-location;
+        is-saving: root.is-saving;
+        error-message: root.add-error;
+
+        add-event(title, start, end, location) => {
+            root.add-event-requested(title, start, end, location);
+        }
+    }
+
+    calendar-popup := CalendarPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        heading: root.calendar-heading;
+        year: root.calendar-year;
+        month: root.calendar-month;
+        days: root.calendar-days;
+        viewed-date: root.viewed-date;
+
+        month-step(months) => {
+            root.calendar-month-step(months);
+        }
+
+        accepted(date) => {
+            root.date-selected(date);
         }
     }
 
@@ -186,6 +361,101 @@ export component AppWindow inherits Window {
         register-requested(username, password, remember) => {
             root.login-error = "";
             root.register-requested(username, password, remember);
+        }
+    }
+
+    pin-popup := PinPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        can-remember: root.pin-can-remember;
+        can-cancel: root.pin-can-cancel;
+        is-loading: root.pin-loading;
+        error-message: root.pin-error;
+        pin <=> root.pin;
+        remember <=> root.pin-remember;
+
+        submitted => {
+            root.pin-submitted();
+        }
+
+        cancel-requested => {
+            root.pin-cancelled();
+        }
+
+        sign-out-requested => {
+            root.logout-requested();
+        }
+    }
+
+    account-popup := AccountPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        username: root.current-username;
+        is-syncing: root.is-syncing;
+
+        sync-requested => {
+            root.refresh-schedule();
+        }
+
+        logout-requested => {
+            root.logout-requested();
+        }
+
+        reenter-pin-requested => {
+            root.reenter-pin-requested();
+        }
+    }
+
+    entry-popup := EntryPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        event-title <=> root.edit-title;
+        event-date <=> root.edit-date;
+        start-minutes <=> root.edit-start;
+        end-minutes <=> root.edit-end;
+        event-location <=> root.edit-location;
+        hint: root.edit-hint;
+        error-message: root.edit-error;
+        is-busy: root.is-entry-busy;
+        is-deleting: root.is-entry-deleting;
+
+        save-requested => {
+            root.entry-save-requested();
+        }
+
+        delete-requested => {
+            root.entry-delete-requested();
+        }
+    }
+
+    // Showing a popup closes the other popups with the same parent element. The
+    // prompt has its own parent so that it can sit on top of another popup.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+
+        confirm-popup := ConfirmPopup {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            question: root.confirm-question;
+
+            accepted => {
+                root.confirm-accepted();
+            }
+
+            rejected => {
+                root.confirm-rejected();
+            }
         }
     }
 }
