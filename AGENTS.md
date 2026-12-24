@@ -126,6 +126,11 @@ Use live preview only during development, and keep it out of the build files.
 - Use `///` or `/** ... */` style, documenting purpose, parameters (`@param`), and return values (`@return`) where non-obvious.
 - Keep implementation files (`.cpp`) free of Doxygen comments; put the documentation on the declaration in the header.
 
+## Creating a New Feature
+
+A feature is extra data on a schedule entry, kept in its `misc_data` as one JSON table per feature.
+Follow `docs/FEATURES.md`.
+
 ## Creating a New Component
 
 A component pairs a `.slint` UI piece in `ui/` with a C++ wiring class in `src/components/<name>/`.

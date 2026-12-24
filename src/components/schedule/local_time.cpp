@@ -42,4 +42,9 @@ std::int64_t day_offset_of(int year, int month, int day) {
     return std::llround(seconds / 86400.0);
 }
 
+std::int64_t day_of(std::int64_t time) {
+    const std::tm tm = to_local_tm(static_cast<std::time_t>(time));
+    return day_offset_of(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+}
+
 }

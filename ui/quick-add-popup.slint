@@ -12,6 +12,7 @@ export component QuickAddPopup inherits PopupWindow {
     in-out property <int> end-minutes: -1;
     in-out property <bool> end-chosen: false;
     in-out property <string> event-location;
+    in-out property <string> event-max-pushbacks;
     in property <bool> is-saving: false;
     in property <string> error-message: "";
 
@@ -36,6 +37,8 @@ export component QuickAddPopup inherits PopupWindow {
                         max-width: 400px;
                         horizontal-stretch: 1;
                         closable: true;
+                        show-max-pushbacks: true;
+                        event-max-pushbacks <=> root.event-max-pushbacks;
                         event-title <=> root.event-title;
                         event-date <=> root.event-date;
                         viewed-date: root.viewed-date;

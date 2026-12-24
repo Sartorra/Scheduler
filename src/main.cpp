@@ -7,6 +7,7 @@
 #include "components/entry/entry.h"
 #include "components/login/login.h"
 #include "components/pin/pin.h"
+#include "components/push_back/push_back.h"
 #include "components/schedule/schedule.h"
 #include "components/theme/theme.h"
 #include "net/https_client.h"
@@ -88,6 +89,7 @@ int main(int argc, char **argv)
     schedule_service.load_persisted_cache();
     scheduler::components::ScheduleController schedule_controller(ui, schedule_service, confirm_controller);
     scheduler::components::EntryController entry_controller(ui, schedule_service, schedule_controller, confirm_controller);
+    scheduler::components::PushBackController push_back_controller(ui, schedule_service, schedule_controller);
 
     ui->run();
 

@@ -1,6 +1,7 @@
 #include "schedule.h"
 
 #include "local_time.h"
+#include "features/push_back.h"
 
 #include <algorithm>
 #include <array>
@@ -94,6 +95,15 @@ std::vector<ScheduleItem> map_entries_to_items(std::vector<scheduler::schedule_h
         item.location = slint::SharedString(entry.description);
         item.category_color = slint::Color::from_argb_encoded(kPalette[i % kPalette.size()]);
         item.completed = false;
+        const auto push = scheduler::features::PushBackFeature().read(entry).value_or(scheduler::features::PushBack{});
+        std::string push_label;
+        if (push.max >= 0) {
+            push_label = "Pushed " + std::to_string(push.count) + " of " + std::to_string(push.max);
+        } else if (push.count > 0) {
+            push_label = "Pushed " + std::to_string(push.count) + (push.count == 1 ? " time" : " times");
+        }
+        item.push_label = slint::SharedString(push_label);
+        item.can_push = !push.limit_reached();
         items.push_back(std::move(item));
     }
     return items;
@@ -106,7 +116,8 @@ bool same_entries(
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& x, const auto& y) {
         return x.schedule_id == y.schedule_id && x.version == y.version
             && x.title == y.title && x.description == y.description
-            && x.start_epoch == y.start_epoch && x.end_epoch == y.end_epoch;
+            && x.start_epoch == y.start_epoch && x.end_epoch == y.end_epoch
+            && x.misc_data == y.misc_data;
     });
 }
 
@@ -178,6 +189,7 @@ void ScheduleController::update_date_label() {
     }
     (*ui)->set_current_date_label(format_date_label(day_offset_));
     (*ui)->set_viewed_is_today(day_offset_ == 0);
+    (*ui)->set_push_error("");
 
     const std::tm viewed = to_local_tm(static_cast<std::time_t>(compute_day_start_epoch(day_offset_)));
     auto date = (*ui)->get_viewed_date();
@@ -315,12 +327,28 @@ void ScheduleController::add_entry(const std::string& title, int start_minutes, 
         return;
     }
 
+    // Blank means no limit, which needs no record.
+    scheduler::schedule_handler::ScheduleEntry draft;
+    const std::string max_text((*ui)->get_draft_max_pushbacks());
+    if (!max_text.empty()) {
+        if (max_text.size() > 3 || max_text.find_first_not_of("0123456789") != std::string::npos) {
+            (*ui)->set_add_error("Max pushbacks must be a whole number from 0 to 999.");
+            return;
+        }
+        scheduler::features::PushBack record;
+        record.max = std::stoi(max_text);
+        if (!scheduler::features::PushBackFeature().write(draft, record)) {
+            (*ui)->set_add_error("The pushback limit couldn't be saved.");
+            return;
+        }
+    }
+
     (*ui)->set_is_saving(true);
     const std::uint64_t save = ++last_save_;
     const std::string username((*ui)->get_current_username());
 
-    std::thread([this, title, location, start_epoch, end_epoch, day, save, username]() {
-        auto result = schedule_service_.create_entry(title, start_epoch, end_epoch, location);
+    std::thread([this, title, location, misc_data = draft.misc_data, start_epoch, end_epoch, day, save, username]() {
+        auto result = schedule_service_.create_entry(title, start_epoch, end_epoch, location, misc_data);
 
         slint::invoke_from_event_loop([this, result = std::move(result), day, save, username]() {
             auto ui = ui_.lock();
@@ -346,6 +374,7 @@ void ScheduleController::add_entry(const std::string& title, int start_minutes, 
             (*ui)->set_draft_end(-1);
             (*ui)->set_draft_end_chosen(false);
             (*ui)->set_draft_location("");
+            (*ui)->set_draft_max_pushbacks("");
             (*ui)->invoke_close_quick_add();
             // Show the day the event landed on.
             show_day(day);

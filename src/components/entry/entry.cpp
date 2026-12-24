@@ -17,11 +17,6 @@ std::tm local_tm_of(std::int64_t epoch) {
     return to_local_tm(static_cast<std::time_t>(epoch));
 }
 
-std::int64_t day_of(std::int64_t epoch) {
-    const std::tm tm = local_tm_of(epoch);
-    return day_offset_of(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-}
-
 int minutes_of(std::int64_t epoch) {
     const std::tm tm = local_tm_of(epoch);
     return tm.tm_hour * 60 + tm.tm_min;
@@ -113,6 +108,18 @@ void EntryController::save() {
     if ((start_changed || end_changed) && updated.end_epoch <= updated.start_epoch) {
         (*ui)->set_edit_error("The end time must be after the start time.");
         return;
+    }
+
+    // Moving to a later day is a push back, and is held to the same limit.
+    if (day > old_day) {
+        if (push_back_.read(base_).value_or(scheduler::features::PushBack{}).limit_reached()) {
+            (*ui)->set_edit_error("This event can't be pushed back any more.");
+            return;
+        }
+        if (!push_back_.record_push(updated, base_.start_epoch)) {
+            (*ui)->set_edit_error("The push back couldn't be recorded, so the event was not saved.");
+            return;
+        }
     }
 
     (*ui)->set_is_entry_deleting(false);

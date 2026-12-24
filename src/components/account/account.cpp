@@ -23,6 +23,9 @@ AccountController::AccountController(slint::ComponentHandle<AppWindow> ui, sched
             (*ui)->set_draft_end(-1);
             (*ui)->set_draft_end_chosen(false);
             (*ui)->set_draft_location("");
+            (*ui)->set_draft_max_pushbacks("");
+            (*ui)->set_is_pushing(false);
+            (*ui)->set_push_error("");
             (*ui)->set_add_error("");
             (*ui)->set_is_saving(false);
             (*ui)->invoke_close_entry();

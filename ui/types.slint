@@ -47,4 +47,7 @@ export struct ScheduleItem {
     location: string,
     category-color: color,
     completed: bool,
+    // Empty when there is nothing to show about pushing back.
+    push-label: string,
+    can-push: bool,
 }

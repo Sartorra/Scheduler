@@ -3,6 +3,7 @@
 #include "app-window.h"
 #include "components/confirm/confirm.h"
 #include "components/schedule/schedule.h"
+#include "features/push_back.h"
 #include "schedule_handler/schedule_service.h"
 
 #include <cstdint>
@@ -11,7 +12,8 @@
 namespace scheduler::components {
 
 /// Drives the popup that edits or deletes one schedule entry. Network calls run
-/// off the UI thread. `misc_data` is sent back as it was read. If the entry
+/// off the UI thread. `misc_data` is sent back as it was read, except that
+/// moving to a later day is counted as a push back (and refused at the entry's limit). If the entry
 /// changed on the server, the user is asked whether to reload it, and nothing is
 /// overwritten until they press Save or Delete again.
 class EntryController {
@@ -28,6 +30,7 @@ class EntryController {
         scheduler::schedule_handler::ScheduleService& schedule_service_;
         ScheduleController& schedule_;
         ConfirmController& confirm_;
+        scheduler::features::PushBackFeature push_back_;
         /// The entry as last read from the server.
         scheduler::schedule_handler::ScheduleEntry base_;
         /// Counts openings of the popup, so late replies for an earlier one are recognised.

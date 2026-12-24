@@ -1,6 +1,6 @@
 import { Button, VerticalBox, Palette } from "std-widgets.slint";
 
-import { Button, VerticalBox, HorizontalBox, ListView, Date } from "std-widgets.slint";
+import { Button, VerticalBox, HorizontalBox, ListView, Date, DatePickerPopup } from "std-widgets.slint";
 import { Theme, ScheduleItem, CalendarDay } from "types.slint";
 import { CalendarPopup } from "calendar-popup.slint";
 import { ScheduleCard } from "schedule-card.slint";
@@ -89,6 +89,7 @@ export component AppWindow inherits Window {
     // Until the user picks an end, it follows the start.
     in-out property <bool> draft-end-chosen: false;
     in-out property <string> draft-location: "";
+    in-out property <string> draft-max-pushbacks: "";
     in-out property <bool> is-saving: false;
     in-out property <string> add-error: "";
 
@@ -104,6 +105,12 @@ export component AppWindow inherits Window {
     in-out property <bool> is-entry-deleting: false;
 
     in-out property <[ScheduleItem]> schedule-items;
+
+    // Pushing entries back. The id and date are for the date picker.
+    in-out property <string> push-id;
+    in-out property <Date> push-date;
+    in-out property <bool> is-pushing: false;
+    in-out property <string> push-error: "";
 
     // See PinPopup.
     in-out property <bool> pin-can-remember;
@@ -128,6 +135,9 @@ export component AppWindow inherits Window {
     callback entry-open-requested(string /* id */);
     callback entry-save-requested();
     callback entry-delete-requested();
+    callback push-next-day-requested(string /* id */);
+    callback push-date-requested(string /* id */);
+    callback push-date-selected(string /* id */, Date);
     callback confirm-accepted();
     callback confirm-rejected();
     callback unlock-requested();
@@ -166,6 +176,10 @@ export component AppWindow inherits Window {
 
     public function close-entry() {
         entry-popup.close();
+    }
+
+    public function show-push-picker() {
+        push-picker.show();
     }
 
     public function show-confirm() {
@@ -249,6 +263,13 @@ export component AppWindow inherits Window {
                 spacing: 12px;
                 horizontal-stretch: 2;
 
+                if root.push-error != "" : Text {
+                    text: root.push-error;
+                    color: Theme.error;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+
                 if root.schedule-items.length == 0 : VerticalBox {
                     alignment: center;
                     vertical-stretch: 1;
@@ -272,6 +293,9 @@ export component AppWindow inherits Window {
                                 root.entry-open-requested(item.id);
                             }
                             toggle-completed => { root.toggle-item-completed(idx, item.id); }
+                            push-busy: root.is-pushing;
+                            push-next-day => { root.push-next-day-requested(item.id); }
+                            push-pick-date => { root.push-date-requested(item.id); }
                         }
                     }
                 }
@@ -294,6 +318,8 @@ export component AppWindow inherits Window {
                 end-minutes <=> root.draft-end;
                 end-chosen <=> root.draft-end-chosen;
                 event-location <=> root.draft-location;
+                show-max-pushbacks: true;
+                event-max-pushbacks <=> root.draft-max-pushbacks;
                 is-saving: root.is-saving;
                 error-message: root.add-error;
                 add-event(title, start, end, location) => {
@@ -316,6 +342,7 @@ export component AppWindow inherits Window {
         end-minutes <=> root.draft-end;
         end-chosen <=> root.draft-end-chosen;
         event-location <=> root.draft-location;
+        event-max-pushbacks <=> root.draft-max-pushbacks;
         is-saving: root.is-saving;
         error-message: root.add-error;
 
@@ -407,6 +434,16 @@ export component AppWindow inherits Window {
 
         reenter-pin-requested => {
             root.reenter-pin-requested();
+        }
+    }
+
+    push-picker := DatePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        date: root.push-date;
+
+        accepted(date) => {
+            root.push-date-selected(root.push-id, date);
         }
     }
 

@@ -1,0 +1,51 @@
+import { Button, VerticalBox } from "std-widgets.slint";
+import { Theme } from "types.slint";
+
+// A split button: push back by a day, or open the dropdown to choose a date.
+export component PushBackButton inherits HorizontalLayout {
+    in property <bool> enabled: true;
+
+    callback next-day();
+    callback pick-date();
+
+    spacing: 1px;
+
+    Button {
+        text: "Push back";
+        enabled: root.enabled;
+        clicked => { root.next-day(); }
+    }
+
+    arrow := Button {
+        // An image, because not every font has an arrow character.
+        icon: @image-url("arrow-down.svg");
+        colorize-icon: true;
+        accessible-label: "More push back options";
+        min-width: 32px;
+        enabled: root.enabled;
+        clicked => { menu.show(); }
+    }
+
+    menu := PopupWindow {
+        // Right-aligned under the arrow.
+        x: arrow.x + arrow.width - self.width;
+        y: arrow.y + arrow.height;
+        width: 200px;
+
+        Rectangle {
+            background: Theme.card-background;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            VerticalBox {
+                padding: 4px;
+
+                Button {
+                    text: "Push back to date…";
+                    clicked => { root.pick-date(); }
+                }
+            }
+        }
+    }
+}

@@ -21,6 +21,8 @@ export component QuickAddPanel inherits Rectangle {
     in property <string> busy-label: "Adding...";
     in property <string> hint: "";
     in property <bool> deletable: false;
+    in property <bool> show-max-pushbacks: false;
+    in-out property <string> event-max-pushbacks;
 
     callback add-event(string, int, int, string);
     callback delete-requested();
@@ -121,6 +123,14 @@ export component QuickAddPanel inherits Rectangle {
             text <=> root.event-location;
             enabled: !root.is-saving;
             placeholder-text: "Location or link";
+            min-height: 40px;
+        }
+
+        if root.show-max-pushbacks : LineEdit {
+            text <=> root.event-max-pushbacks;
+            enabled: !root.is-saving;
+            input-type: number;
+            placeholder-text: "Max pushbacks (blank for no limit)";
             min-height: 40px;
         }
 

@@ -7,6 +7,8 @@ It is written in C++20 with a [Slint](https://slint.dev) user interface, and syn
 
 - A day-by-day agenda, with a calendar that marks the days that have events.
 - Quick Add for new events, with a date, start and end time, and location or link.
+- Pushing an event back to the next day or a chosen date, with a count on the event and an optional limit set when it is added.
+  Moving it to a later day by editing counts too.
 - Editing and deleting events. If an event changed on the server in the meantime, you are asked to reload it instead of overwriting it.
 - Accounts with registration and sign-in, and an optional "Keep me signed in".
 - Encryption of event text on your device, protected by your password and a PIN.
