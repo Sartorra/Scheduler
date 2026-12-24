@@ -9,9 +9,21 @@ It is written in C++20 with a [Slint](https://slint.dev) user interface, and syn
 - Quick Add for new events, with a date, start and end time, and location or link.
 - Pushing an event back to the next day or a chosen date, with a count on the event and an optional limit set when it is added.
   Moving it to a later day by editing counts too.
+- Reminder notifications, even when the app is closed: at the start of an event, or 10 minutes (the default), 1 hour or 1 day before, or off.
+  They cover the next 30 days, and changes made on another device are picked up the next time the app is open here.
+  No reminder is sent if its time had already passed when the app learned of the event.
 - Editing and deleting events. If an event changed on the server in the meantime, you are asked to reload it instead of overwriting it.
 - Accounts with registration and sign-in, and an optional "Keep me signed in".
-- Encryption of event text on your device, protected by your password and a PIN.
+- Encryption of event text on your device, protected by your password and, unless you go without one, a PIN.
+  A PIN can be added later in Settings.
+- A Settings screen, behind the cog wheel: Sync now, the PIN, signing out, and switches, on a page for each category.
+  Sync now, the PIN, Sync Settings and signing out are on the **Account** page.
+  - **Auto Sync** (on by default) checks the server when the app opens, when you change day, and every 15 minutes while it runs.
+    Off, you see the copy saved on the device until you tap Sync now; your own changes are still synced.
+  - **Reminders** (on by default) sends reminder notifications. Off cancels the pending ones and hides the reminder choice.
+  - **Push Back** (on by default) shows the push back buttons, counts and limits. Off, events can be moved to any day by editing, and those moves aren't counted.
+  - **Sync Settings** (off by default) shares these settings with your other devices, through a server that supports it.
+- On Android, the back gesture or button closes the screen or dialog that is open.
 - A layout that adapts to narrow and wide windows, and follows the system's light or dark setting.
   Android 12 and later also uses the system colors.
 
@@ -24,9 +36,16 @@ The completion checkbox on an event is not saved yet.
 - Your password is not sent to the server. The app sends a login secret derived from it.
 - The encryption key is made from your password and a PIN of at least 6 digits.
   The PIN is never stored or checked: **if you lose it, your events cannot be recovered**, and a wrong PIN shows them garbled.
+- You can continue without a PIN. The key is then made from your password alone, so anyone who works out your password can read your events.
+  Your password is never sent, but whoever gets hold of the login secret the app sends instead can guess passwords against it, so use a strong one.
+  A 6-digit PIN adds only limited protection against such a person, because every PIN can be tried.
+  A PIN cannot be removed once your events use it.
 - If you stay signed in, the session token is saved to a file on your device.
   With "Remember on this device", the encryption key is saved too.
   Windows encrypts the saved key for your user account; Android keeps it in the app's private storage.
+- Reminders show the event's title, so the titles of upcoming events are kept on your device outside the app's encryption:
+  by the notification system on Windows, and in the app's private storage and alarms on Android.
+  An event whose text can't be decrypted shows as "Upcoming event". Signing out cancels the reminders.
 
 The app has not had an independent security audit.
 
@@ -46,7 +65,7 @@ With Visual Studio:
 ```sh
 cmake -B build
 cmake --build build --config Release
-build\Release\my_application.exe
+build\Release\scheduler.exe
 ```
 
 The first build takes a while, because the dependencies are compiled from source.

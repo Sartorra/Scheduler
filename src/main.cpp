@@ -2,16 +2,21 @@
 #include "private/slint_item_tree.h"
 
 #include "auth/auth_service.h"
-#include "components/account/account.h"
 #include "components/confirm/confirm.h"
 #include "components/entry/entry.h"
 #include "components/login/login.h"
 #include "components/pin/pin.h"
 #include "components/push_back/push_back.h"
+#include "components/schedule/auto_sync.h"
 #include "components/schedule/schedule.h"
+#include "components/settings/settings.h"
 #include "components/theme/theme.h"
+#include "features/push_back.h"
+#include "features/reminder.h"
 #include "net/https_client.h"
+#include "reminders/reminder_service.h"
 #include "schedule_handler/schedule_service.h"
+#include "settings/settings_service.h"
 #include "vault/key_store.h"
 
 #include <curl/curl.h>
@@ -75,8 +80,10 @@ int main(int argc, char **argv)
     scheduler::components::LoginController login_controller(ui, auth_service);
     scheduler::components::ConfirmController confirm_controller(ui);
     scheduler::vault::KeyStore key_store(data_path("key.json"));
-    scheduler::components::AccountController account_controller(ui, auth_service, confirm_controller, key_store);
-    scheduler::components::PinController pin_controller(ui, auth_service, key_store);
+    scheduler::schedule_handler::ScheduleService schedule_service(SCHEDULER_SERVER_URL, auth_service, data_path("schedule_cache.json"));
+    schedule_service.load_persisted_cache();
+    schedule_service.on_converted([&key_store](const std::string& username) { key_store.finish_converting(username); });
+    scheduler::components::PinController pin_controller(ui, auth_service, key_store, schedule_service);
     if (auth_service.load_persisted_session()) {
         pin_controller.restore();
     }
@@ -84,11 +91,26 @@ int main(int argc, char **argv)
         ui->set_is_authenticated(true);
         ui->set_current_username(slint::SharedString(auth_service.current_session().username));
     }
-
-    scheduler::schedule_handler::ScheduleService schedule_service(SCHEDULER_SERVER_URL, auth_service, data_path("schedule_cache.json"));
-    schedule_service.load_persisted_cache();
-    scheduler::components::ScheduleController schedule_controller(ui, schedule_service, confirm_controller);
-    scheduler::components::EntryController entry_controller(ui, schedule_service, schedule_controller, confirm_controller);
+#ifdef __ANDROID__
+    // MainActivity reads this name; only one build is installed at a time.
+    const std::string reminders_path = std::string(std::getenv("SCHEDULER_DATA_DIR")) + "/reminders.json";
+#else
+    const std::string reminders_path = data_path("reminders.json");
+#endif
+    scheduler::settings::SettingsService settings_service(SCHEDULER_SERVER_URL, auth_service, data_path("settings.json"));
+    // Each feature adds its settings here, before anything reads them. See docs/SETTINGS.md.
+    scheduler::components::add_auto_sync_setting(settings_service);
+    scheduler::features::add_reminders_setting(settings_service);
+    scheduler::features::add_push_back_setting(settings_service);
+    scheduler::reminders::ReminderService reminder_service(auth_service, schedule_service, settings_service, reminders_path);
+    settings_service.on_change(scheduler::features::kRemindersSetting, [&reminder_service](bool) { reminder_service.refresh(); });
+    scheduler::components::ScheduleController schedule_controller(ui, schedule_service, confirm_controller, settings_service);
+    schedule_controller.on_refresh([&reminder_service]() { reminder_service.refresh(); });
+    reminder_service.refresh();
+    scheduler::components::SettingsController settings_controller(ui, auth_service, confirm_controller, key_store,
+        reminder_service, settings_service, schedule_controller);
+    scheduler::components::EntryController entry_controller(ui, schedule_service, schedule_controller, confirm_controller,
+        settings_service);
     scheduler::components::PushBackController push_back_controller(ui, schedule_service, schedule_controller);
 
     ui->run();

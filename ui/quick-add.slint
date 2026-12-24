@@ -1,5 +1,6 @@
-import { Button, LineEdit, VerticalBox, HorizontalBox, TimePickerPopup, Time, DatePickerPopup, Date } from "std-widgets.slint";
+import { Button, LineEdit, VerticalBox, HorizontalBox, TimePickerPopup, Time, DatePickerPopup, Date, ComboBox } from "std-widgets.slint";
 import { Theme } from "types.slint";
+import { BackScope } from "back-scope.slint";
 
 export component QuickAddPanel inherits Rectangle {
     in-out property <string> event-title;
@@ -22,7 +23,10 @@ export component QuickAddPanel inherits Rectangle {
     in property <string> hint: "";
     in property <bool> deletable: false;
     in property <bool> show-max-pushbacks: false;
+    in property <bool> show-reminder: true;
     in-out property <string> event-max-pushbacks;
+    // The order is the one of kReminderMinutes in src/components/reminder_choice.h.
+    in-out property <int> reminder-index: 2;
 
     callback add-event(string, int, int, string);
     callback delete-requested();
@@ -126,6 +130,25 @@ export component QuickAddPanel inherits Rectangle {
             min-height: 40px;
         }
 
+        if root.show-reminder : HorizontalBox {
+            padding: 0px;
+            spacing: 8px;
+
+            Text {
+                text: "Reminder";
+                color: Theme.foreground;
+                vertical-alignment: center;
+            }
+
+            ComboBox {
+                model: ["Off", "At start", "10 minutes before", "1 hour before", "1 day before"];
+                current-index <=> root.reminder-index;
+                enabled: !root.is-saving;
+                min-height: 40px;
+                horizontal-stretch: 1;
+            }
+        }
+
         if root.show-max-pushbacks : LineEdit {
             text <=> root.event-max-pushbacks;
             enabled: !root.is-saving;
@@ -180,6 +203,15 @@ export component QuickAddPanel inherits Rectangle {
         accepted(date) => {
             root.event-date = date;
         }
+
+        BackScope {
+            width: 0px;
+            height: 0px;
+            back => {
+                date-picker.close();
+                true
+            }
+        }
     }
 
     // Lives in this panel so that opening it from QuickAddPopup leaves that popup open.
@@ -193,6 +225,15 @@ export component QuickAddPanel inherits Rectangle {
 
         accepted(time) => {
             root.set-picked-time(time.hour * 60 + time.minute);
+        }
+
+        BackScope {
+            width: 0px;
+            height: 0px;
+            back => {
+                time-picker.close();
+                true
+            }
         }
     }
 }

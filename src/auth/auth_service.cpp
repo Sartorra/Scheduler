@@ -350,13 +350,22 @@ bool AuthService::set_seed(const std::string& token, const std::string& seed) {
     return true;
 }
 
-bool AuthService::set_key(const std::string& token, const std::string& key) {
+bool AuthService::set_key(const std::string& token, const std::string& key, bool no_pin, bool converting) {
     std::lock_guard<std::mutex> lock(mutex_);
     if(!session_.authenticated || session_.token != token) {
         return false;
     }
     session_.key = key;
+    session_.no_pin = no_pin;
+    session_.converting = converting;
     return true;
+}
+
+void AuthService::finish_converting(const std::string& token) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(session_.token == token) {
+        session_.converting = false;
+    }
 }
 
 bool AuthService::save_session_to_disk(const AuthSession& session) const {

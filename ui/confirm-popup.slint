@@ -1,5 +1,6 @@
 import { Button, VerticalBox, HorizontalBox } from "std-widgets.slint";
 import { Theme } from "types.slint";
+import { BackScope } from "back-scope.slint";
 
 export component ConfirmPopup inherits PopupWindow {
     close-policy: PopupClosePolicy.no-auto-close;
@@ -9,61 +10,69 @@ export component ConfirmPopup inherits PopupWindow {
     callback accepted();
     callback rejected();
 
-    // Backdrop dimming the main window behind the popup
-    Rectangle {
-        background: #000000.transparentize(0.45);
+    BackScope {
+        back => {
+            root.rejected();
+            root.close();
+            true
+        }
 
-        VerticalBox {
-            alignment: center;
-            padding: 20px;
+        // Backdrop dimming the main window behind the popup
+        Rectangle {
+            background: #000000.transparentize(0.45);
 
-            HorizontalBox {
+            VerticalBox {
                 alignment: center;
+                padding: 20px;
 
-                Rectangle {
-                    max-width: 360px;
-                    horizontal-stretch: 1;
-                    background: Theme.card-background;
-                    border-radius: 12px;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    drop-shadow-blur: 24px;
-                    drop-shadow-color: #000000.transparentize(0.6);
+                HorizontalBox {
+                    alignment: center;
 
-                    VerticalBox {
-                        padding: 28px;
-                        spacing: 16px;
+                    Rectangle {
+                        max-width: 360px;
+                        horizontal-stretch: 1;
+                        background: Theme.card-background;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-color: #000000.transparentize(0.6);
 
-                        Text {
-                            text: root.question;
-                            font-size: 16px;
-                            color: Theme.foreground;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
-                        }
+                        VerticalBox {
+                            padding: 28px;
+                            spacing: 16px;
 
-                        HorizontalBox {
-                            padding: 0px;
-                            spacing: 10px;
-
-                            Button {
-                                text: "No";
-                                min-height: 44px;
-                                horizontal-stretch: 1;
-                                clicked => {
-                                    root.rejected();
-                                    root.close();
-                                }
+                            Text {
+                                text: root.question;
+                                font-size: 16px;
+                                color: Theme.foreground;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
                             }
 
-                            Button {
-                                text: "Yes";
-                                primary: true;
-                                min-height: 44px;
-                                horizontal-stretch: 1;
-                                clicked => {
-                                    root.accepted();
-                                    root.close();
+                            HorizontalBox {
+                                padding: 0px;
+                                spacing: 10px;
+
+                                Button {
+                                    text: "No";
+                                    min-height: 44px;
+                                    horizontal-stretch: 1;
+                                    clicked => {
+                                        root.rejected();
+                                        root.close();
+                                    }
+                                }
+
+                                Button {
+                                    text: "Yes";
+                                    primary: true;
+                                    min-height: 44px;
+                                    horizontal-stretch: 1;
+                                    clicked => {
+                                        root.accepted();
+                                        root.close();
+                                    }
                                 }
                             }
                         }

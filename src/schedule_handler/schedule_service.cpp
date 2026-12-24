@@ -201,6 +201,18 @@ void decrypt_entries(std::vector<ScheduleEntry>& entries, const std::string& key
     }
 }
 
+bool is_encrypted(const ScheduleEntry& entry) {
+    return entry.title.starts_with("enc:") || entry.description.starts_with("enc:")
+        || entry.misc_data.starts_with("enc:");
+}
+
+// The entry decrypted with `key`, marked unreadable if that key doesn't open it.
+ScheduleEntry opened_with(const ScheduleEntry& entry, const std::string& key) {
+    std::vector<ScheduleEntry> copy = {entry};
+    decrypt_entries(copy, key);
+    return copy.front();
+}
+
 nlohmann::json entry_to_json(const ScheduleEntry& entry) {
     return {
         {"schedule_id", entry.schedule_id},
@@ -523,10 +535,77 @@ std::optional<ScheduleError> ScheduleService::check_key(const scheduler::auth::A
         return entry.unreadable;
     });
     if(garbled) {
-        return make_validation_error(
-            "Some events are garbled, so nothing can be saved. Re-enter your PIN under Account, or delete them.");
+        return make_validation_error(session.no_pin
+            ? "Some events are garbled, so nothing can be saved. If you set a PIN on another device, sign in again and enter it, or delete them."
+            : "Some events are garbled, so nothing can be saved. Re-enter your PIN in Settings, or delete them.");
     }
     return std::nullopt;
+}
+
+std::optional<KeySurvey> ScheduleService::survey_keys(const std::string& pin_key, const std::string& open_key) const {
+    const GetScheduleResult fetch = fetch_entries(auth_service_.current_session(), std::nullopt, std::nullopt);
+    if(!fetch.success) {
+        return std::nullopt;
+    }
+    KeySurvey survey;
+    for(const ScheduleEntry& entry : fetch.entries) {
+        if(!is_encrypted(entry)) {
+            continue;
+        }
+        if(!opened_with(entry, pin_key).unreadable) {
+            ++survey.with_pin;
+        } else if(!opened_with(entry, open_key).unreadable) {
+            ++survey.without_pin;
+        } else {
+            ++survey.neither;
+        }
+    }
+    return survey;
+}
+
+void ScheduleService::on_converted(std::function<void(const std::string&)> listener) {
+    converted_listener_ = std::move(listener);
+}
+
+void ScheduleService::convert_to_pin(const scheduler::auth::AuthSession& session) {
+    const GetScheduleResult fetch = fetch_entries(session, std::nullopt, std::nullopt);
+    if(!fetch.success) {
+        return;
+    }
+    std::string open_key = crypto::derive_data_key(session.username, session.seed, "");
+
+    net::HttpsOptions options;
+    options.bearer_token = session.token;
+
+    // Anything that fails is tried again at the next sync.
+    bool finished = true;
+    for(const ScheduleEntry& entry : fetch.entries) {
+        if(!is_encrypted(entry) || !opened_with(entry, session.key).unreadable) {
+            continue;
+        }
+        const ScheduleEntry plain = opened_with(entry, open_key);
+        if(plain.unreadable) {
+            continue;
+        }
+        nlohmann::json request_body = entry_to_json(plain);
+        if(encrypt_text_fields(request_body, session.key)) {
+            finished = false;
+            continue;
+        }
+        const net::HttpsResponse response = http_.post_json(build_url("/change_schedule"), request_body.dump(), options);
+        // A deleted event (404) needs nothing more.
+        if(!response.error.empty() || (response.status_code != 200 && response.status_code != 404)) {
+            finished = false;
+        }
+    }
+    crypto::wipe(open_key);
+
+    if(finished) {
+        auth_service_.finish_converting(session.token);
+        if(converted_listener_) {
+            converted_listener_(session.username);
+        }
+    }
 }
 
 bool ScheduleService::fetch_range(std::int64_t start_epoch, std::int64_t end_epoch, ScheduleError& error_out) {
@@ -537,12 +616,19 @@ bool ScheduleService::fetch_range(std::int64_t start_epoch, std::int64_t end_epo
     }
 
     // Anything cached here that the server no longer returns was deleted or moved.
+    std::set<std::string> returned;
+    for(const auto& entry : fetch.entries) {
+        returned.insert(entry.schedule_id);
+    }
     std::erase_if(entries_, [&](const auto& item) {
-        return overlaps(item.second, start_epoch, end_epoch);
+        return overlaps(item.second, start_epoch, end_epoch) && !returned.contains(item.first);
     });
     for(auto& entry : fetch.entries) {
         const std::string id = entry.schedule_id;
-        entries_.insert_or_assign(id, std::move(entry));
+        const auto cached = entries_.find(id);
+        if(cached == entries_.end() || cached->second.version < entry.version) {
+            entries_.insert_or_assign(id, std::move(entry));
+        }
     }
     return true;
 }
@@ -593,7 +679,7 @@ bool ScheduleService::sync_range(std::int64_t start_epoch, std::int64_t end_epoc
         && sync_range(middle + 1, end_epoch, user_id, changed, error_out);
 }
 
-SyncScheduleResult ScheduleService::sync_schedule(std::int64_t start_epoch, std::int64_t end_epoch) {
+SyncScheduleResult ScheduleService::sync_schedule(std::int64_t start_epoch, std::int64_t end_epoch, SyncMode mode) {
     SyncScheduleResult result;
 
     if(auto validation_error = validate_window(start_epoch, end_epoch)) {
@@ -608,7 +694,11 @@ SyncScheduleResult ScheduleService::sync_schedule(std::int64_t start_epoch, std:
 
     std::lock_guard<std::mutex> lock(mutex_);
 
-    const std::optional<std::int64_t> user_id = current_user_id(result.error);
+    const std::string username = auth_service_.current_session().username;
+    // Reading the saved copy mustn't need the server.
+    const std::optional<std::int64_t> user_id = mode == SyncMode::Saved && cache_user_id_ != 0 && username == cache_username_
+        ? std::optional<std::int64_t>(cache_user_id_)
+        : current_user_id(result.error);
     if(!user_id) {
         return result;
     }
@@ -618,14 +708,32 @@ SyncScheduleResult ScheduleService::sync_schedule(std::int64_t start_epoch, std:
         synced_blocks_.clear();
         cache_user_id_ = *user_id;
     }
+    bool changed = false;
+    if(username != cache_username_) {
+        cache_username_ = username;
+        changed = true;
+    }
 
     const scheduler::auth::AuthSession session = auth_service_.current_session();
+    if(session.converting) {
+        convert_to_pin(session);
+    }
 
-    bool changed = false;
+    if(mode == SyncMode::Everything) {
+        for(const std::int64_t block : synced_blocks_) {
+            // The window's own are checked below.
+            const bool in_window = block <= end_epoch && next_block_start(block) > start_epoch;
+            if(!in_window && !sync_range(block, next_block_start(block) - 1, *user_id, changed, result.error)) {
+                return result;
+            }
+        }
+    }
+
+    bool downloaded = false;
     for(std::int64_t block = block_start(start_epoch); block <= end_epoch; block = next_block_start(block)) {
         const std::int64_t block_end = next_block_start(block) - 1;
         if(synced_blocks_.contains(block)) {
-            if(!sync_range(block, block_end, *user_id, changed, result.error)) {
+            if(mode != SyncMode::Saved && !sync_range(block, block_end, *user_id, changed, result.error)) {
                 return result;
             }
         } else {
@@ -633,10 +741,11 @@ SyncScheduleResult ScheduleService::sync_schedule(std::int64_t start_epoch, std:
                 return result;
             }
             synced_blocks_.insert(block);
-            changed = true;
+            downloaded = true;
         }
     }
 
+    changed = changed || downloaded;
     if(changed) {
         save_cache_to_disk();
     }
@@ -682,6 +791,7 @@ bool ScheduleService::load_persisted_cache() {
 
     std::lock_guard<std::mutex> lock(mutex_);
     cache_user_id_ = body["user_id"].get<std::int64_t>();
+    cache_username_ = body.contains("username") && body["username"].is_string() ? body["username"].get<std::string>() : "";
     synced_blocks_ = std::move(blocks);
     entries_.clear();
     for(auto& entry : entries) {
@@ -706,6 +816,7 @@ bool ScheduleService::save_cache_to_disk() const {
 
         const nlohmann::json body = {
             {"user_id", cache_user_id_},
+            {"username", cache_username_},
             {"blocks", synced_blocks_},
             {"entries", entries},
         };

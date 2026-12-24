@@ -1,5 +1,6 @@
 import { Button, VerticalBox, HorizontalBox, Date } from "std-widgets.slint";
 import { Theme, CalendarDay } from "types.slint";
+import { BackScope } from "back-scope.slint";
 
 component DayCell inherits Rectangle {
     in property <CalendarDay> info;
@@ -72,117 +73,124 @@ export component CalendarPopup inherits PopupWindow {
     callback month-step(int /* months */);
     callback accepted(Date);
 
-    // Backdrop dimming the main window behind the popup
-    Rectangle {
-        background: #000000.transparentize(0.45);
+    BackScope {
+        back => {
+            root.close();
+            true
+        }
 
-        VerticalLayout {
-            alignment: center;
+        // Backdrop dimming the main window behind the popup
+        Rectangle {
+            background: #000000.transparentize(0.45);
 
-            HorizontalLayout {
+            VerticalLayout {
                 alignment: center;
 
-                Rectangle {
-                    background: Theme.card-background;
-                    border-radius: 12px;
-                    border-width: 1px;
-                    border-color: Theme.border;
+                HorizontalLayout {
+                    alignment: center;
 
-                    VerticalBox {
-                        padding: 12px;
-                        spacing: 8px;
+                    Rectangle {
+                        background: Theme.card-background;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: Theme.border;
 
-                        HorizontalBox {
-                            padding: 0px;
-                            spacing: 4px;
+                        VerticalBox {
+                            padding: 12px;
+                            spacing: 8px;
 
-                            Button {
-                                text: "<<";
-                                accessible-label: "Previous year";
-                                clicked => { root.month-step(-12); }
+                            HorizontalBox {
+                                padding: 0px;
+                                spacing: 4px;
+
+                                Button {
+                                    text: "<<";
+                                    accessible-label: "Previous year";
+                                    clicked => { root.month-step(-12); }
+                                }
+
+                                Button {
+                                    text: "<";
+                                    accessible-label: "Previous month";
+                                    clicked => { root.month-step(-1); }
+                                }
+
+                                Text {
+                                    text: root.heading;
+                                    color: Theme.foreground;
+                                    font-weight: 700;
+                                    horizontal-stretch: 1;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                Button {
+                                    text: ">";
+                                    accessible-label: "Next month";
+                                    clicked => { root.month-step(1); }
+                                }
+
+                                Button {
+                                    text: ">>";
+                                    accessible-label: "Next year";
+                                    clicked => { root.month-step(12); }
+                                }
                             }
 
-                            Button {
-                                text: "<";
-                                accessible-label: "Previous month";
-                                clicked => { root.month-step(-1); }
+                            Rectangle {
+                                width: 304px;
+                                height: 20px;
+
+                                for weekday[i] in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]: Text {
+                                    x: i * 44px;
+                                    width: 40px;
+                                    text: weekday;
+                                    color: Theme.muted-foreground;
+                                    horizontal-alignment: center;
+                                }
                             }
 
-                            Text {
-                                text: root.heading;
-                                color: Theme.foreground;
-                                font-weight: 700;
-                                horizontal-stretch: 1;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
+                            Rectangle {
+                                width: 304px;
+                                height: 260px;
 
-                            Button {
-                                text: ">";
-                                accessible-label: "Next month";
-                                clicked => { root.month-step(1); }
-                            }
+                                for info[i] in root.days: Rectangle {
+                                    x: mod(i, 7) * 44px;
+                                    y: floor(i / 7) * 44px;
+                                    width: 40px;
+                                    height: 40px;
 
-                            Button {
-                                text: ">>";
-                                accessible-label: "Next year";
-                                clicked => { root.month-step(12); }
-                            }
-                        }
-
-                        Rectangle {
-                            width: 304px;
-                            height: 20px;
-
-                            for weekday[i] in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]: Text {
-                                x: i * 44px;
-                                width: 40px;
-                                text: weekday;
-                                color: Theme.muted-foreground;
-                                horizontal-alignment: center;
-                            }
-                        }
-
-                        Rectangle {
-                            width: 304px;
-                            height: 260px;
-
-                            for info[i] in root.days: Rectangle {
-                                x: mod(i, 7) * 44px;
-                                y: floor(i / 7) * 44px;
-                                width: 40px;
-                                height: 40px;
-
-                                if info.day > 0: DayCell {
-                                    info: info;
-                                    is-picked: root.picked.year == root.year && root.picked.month == root.month
-                                        && root.picked.day == info.day;
-                                    clicked => {
-                                        root.picked = { year: root.year, month: root.month, day: info.day };
+                                    if info.day > 0: DayCell {
+                                        info: info;
+                                        is-picked: root.picked.year == root.year && root.picked.month == root.month
+                                            && root.picked.day == info.day;
+                                        clicked => {
+                                            root.picked = { year: root.year, month: root.month, day: info.day };
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        HorizontalBox {
-                            padding: 0px;
-                            spacing: 8px;
+                            HorizontalBox {
+                                padding: 0px;
+                                spacing: 8px;
 
-                            Button {
-                                text: "Cancel";
-                                min-height: 40px;
-                                horizontal-stretch: 1;
-                                clicked => { root.close(); }
-                            }
+                                Button {
+                                    text: "Cancel";
+                                    min-height: 40px;
+                                    horizontal-stretch: 1;
+                                    clicked => { root.close(); }
+                                }
 
-                            Button {
-                                text: "OK";
-                                primary: true;
-                                min-height: 40px;
-                                horizontal-stretch: 1;
-                                clicked => {
-                                    root.accepted(root.picked);
-                                    root.close();
+                                Button {
+                                    text: "OK";
+                                    primary: true;
+                                    min-height: 40px;
+                                    horizontal-stretch: 1;
+                                    clicked => {
+                                        root.accepted(root.picked);
+                                        root.close();
+                                    }
                                 }
                             }
                         }

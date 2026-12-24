@@ -15,6 +15,8 @@ The `curl` examples use `http://127.0.0.1:8080`, the server's default address. I
 | `POST` | [`/check_schedule_version`](#post-check_schedule_version) | Yes | Check whether your copy of one entry is current |
 | `POST` | [`/change_schedule`](#post-change_schedule) | Yes | Replace a schedule entry |
 | `POST` | [`/delete_schedule`](#post-delete_schedule) | Yes | Delete a schedule entry |
+| `POST` | [`/get_settings`](#post-get_settings) | Yes | Read the settings shared between devices |
+| `POST` | [`/set_settings`](#post-set_settings) | Yes | Replace the settings shared between devices |
 
 ## Basics for every request
 
@@ -392,6 +394,62 @@ curl -X POST http://127.0.0.1:8080/delete_schedule \
 | 500 | `Database error` | Server fault |
 
 Error bodies also contain `"status": "error"`. Deleting an entry twice gives 404 the second time. Ids are not reused.
+
+### POST /get_settings
+
+Returns the settings the user's devices share. **Requires a token.** Send `{}`.
+
+```bash
+curl -X POST http://127.0.0.1:8080/get_settings \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{}'
+```
+
+**200**:
+
+```json
+{ "status": "ok", "settings": { "auto_sync": true } }
+```
+
+`settings` is `null` until something has been stored.
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 401 | `Authentication required` | The token is missing, wrong or expired |
+| 500 | `Database error` | Server fault |
+
+Error bodies also contain `"status": "error"`.
+
+### POST /set_settings
+
+Replaces the user's shared settings; the last write wins. **Requires a token.**
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `settings` | object | Yes | Stored as sent; the server does not look inside |
+
+```bash
+curl -X POST http://127.0.0.1:8080/set_settings \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"settings":{"auto_sync":false}}'
+```
+
+**200**:
+
+```json
+{ "status": "ok" }
+```
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 401 | `Authentication required` | The token is missing, wrong or expired |
+| 400 | `Invalid request body` | The body is missing, not an object, or sent with the wrong `Content-Type` |
+| 400 | `settings must be an object` | |
+| 500 | `Database error` | Server fault |
+
+Error bodies also contain `"status": "error"`.
 
 ## Errors common to all routes
 

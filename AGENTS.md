@@ -25,21 +25,15 @@ codex plugin add slint@slint
 npx skills add slint-ui/ai-plugins --skill slint
 ```
 
-## Template Leftovers
-
-The project started from a template, and these names from it remain in the build files and code:
-`my_application` and `com.example.myapplication`.
-Offer to replace them, and remove this section when they are gone.
-
 ## Build and Run
 
 ```sh
 cmake -B build
 cmake --build build
-./build/my_application
+./build/scheduler
 ```
 
-With Visual Studio, the binary is `build/Debug/my_application.exe`,
+With Visual Studio, the binary is `build/Debug/scheduler.exe`,
 and `cmake --build build --config Release` makes a Release build.
 With a single-configuration generator (Ninja, Makefiles), set `-DCMAKE_BUILD_TYPE=Release` when configuring.
 
@@ -52,6 +46,15 @@ The build configuration picks the server: Debug (or no build type) or Release.
 The CMake cache variables `SCHEDULER_DEV_SERVER_URL` and `SCHEDULER_RELEASE_SERVER_URL` set the two addresses.
 Release builds prefix their saved files with `release-`.
 The API is described in `docs/HTTPAPI.md`.
+
+## Reminders
+
+`src/reminders/` hands the operating system the notifications for the next 30 days:
+`ReminderService` plans them, and `notification.cpp` delivers them.
+On Android it writes `reminders.json`, which the Java classes in `android/src/main/java/` turn into alarms.
+On Windows it schedules toasts, under a separate app ID for Debug builds (`ca.sartorra.scheduler.dev`).
+
+`adb shell am force-stop` cancels an app's alarms, so don't use it to test reminders with the app closed.
 
 ## Android
 
@@ -131,6 +134,11 @@ Use live preview only during development, and keep it out of the build files.
 A feature is extra data on a schedule entry, kept in its `misc_data` as one JSON table per feature.
 Follow `docs/FEATURES.md`.
 
+## Adding a Setting
+
+A setting is an on/off switch on the Settings screen that a feature adds to `SettingsService`; the screen needs no changes.
+Follow `docs/SETTINGS.md`.
+
 ## Creating a New Component
 
 A component pairs a `.slint` UI piece in `ui/` with a C++ wiring class in `src/components/<name>/`.
@@ -161,7 +169,7 @@ A component pairs a `.slint` UI piece in `ui/` with a C++ wiring class in `src/c
 
 ### Build (`CMakeLists.txt`)
 
-- `.slint` files need no CMake changes — `slint_target_sources(my_application .)` picks up anything reachable via `import` from `ui/app-window.slint` (the file `slint-project.json` designates as `"main"`).
+- `.slint` files need no CMake changes — `slint_target_sources(scheduler .)` picks up anything reachable via `import` from `ui/app-window.slint` (the file `slint-project.json` designates as `"main"`).
 - Add the new `.cpp` to the `scheduler_sources` list in the root `CMakeLists.txt`. It's an explicit list, not a glob, so new files are silently excluded from the build until added.
 
 ### Wiring (`src/main.cpp`)

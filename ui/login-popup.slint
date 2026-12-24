@@ -1,5 +1,6 @@
 import { Button, LineEdit, VerticalBox, HorizontalBox, ScrollView, CheckBox } from "std-widgets.slint";
 import { Theme } from "types.slint";
+import { BackScope } from "back-scope.slint";
 
 export component LoginPopup inherits PopupWindow {
     close-policy: PopupClosePolicy.no-auto-close;
@@ -39,216 +40,227 @@ export component LoginPopup inherits PopupWindow {
         root.error-message = "";
     }
 
-    // Backdrop dimming the main window behind the popup
-    Rectangle {
-        background: #000000.transparentize(0.45);
+    BackScope {
+        back => {
+            if (!root.is-loading) {
+                root.cancel-requested();
+                root.switch-to-sign-in();
+                root.close();
+            }
+            true
+        }
 
-        ScrollView {
-            width: 100%;
-            height: 100%;
+        // Backdrop dimming the main window behind the popup
+        Rectangle {
+            background: #000000.transparentize(0.45);
 
-            VerticalBox {
-                alignment: center;
-                padding: 20px;
+            ScrollView {
+                width: 100%;
+                height: 100%;
 
-                HorizontalBox {
+                VerticalBox {
                     alignment: center;
+                    padding: 20px;
 
-                    // Responsive Login Card
-                    Rectangle {
-                        max-width: 400px;
-                        horizontal-stretch: 1;
-                        background: Theme.card-background;
-                        border-radius: 12px;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        drop-shadow-blur: 24px;
-                        drop-shadow-color: #000000.transparentize(0.6);
+                    HorizontalBox {
+                        alignment: center;
 
-                        VerticalBox {
-                            padding: 28px;
-                            spacing: 16px;
+                        // Responsive Login Card
+                        Rectangle {
+                            max-width: 400px;
+                            horizontal-stretch: 1;
+                            background: Theme.card-background;
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            drop-shadow-blur: 24px;
+                            drop-shadow-color: #000000.transparentize(0.6);
 
-                            // Header
                             VerticalBox {
-                                padding: 0px;
-                                spacing: 6px;
+                                padding: 28px;
+                                spacing: 16px;
 
-                                Text {
-                                    text: root.is-register-mode ? "Create Account" : "Welcome Back";
-                                    font-size: 24px;
-                                    font-weight: 700;
-                                    color: Theme.foreground;
-                                    horizontal-alignment: center;
-                                }
+                                // Header
+                                VerticalBox {
+                                    padding: 0px;
+                                    spacing: 6px;
 
-                                Text {
-                                    text: root.is-register-mode ? "Register to start scheduling" : "Sign in to access your schedule";
-                                    font-size: 14px;
-                                    color: Theme.muted-foreground;
-                                    horizontal-alignment: center;
-                                    wrap: word-wrap;
-                                }
-                            }
-
-                            // Error Banner
-                            if root.error-message != "" : Rectangle {
-                                background: #d32f2f.transparentize(0.85);
-                                border-color: #d32f2f;
-                                border-width: 1px;
-                                border-radius: 6px;
-
-                                HorizontalBox {
-                                    padding: 10px;
                                     Text {
-                                        text: root.error-message;
-                                        color: Theme.error;
-                                        font-size: 13px;
+                                        text: root.is-register-mode ? "Create Account" : "Welcome Back";
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                        color: Theme.foreground;
+                                        horizontal-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: root.is-register-mode ? "Register to start scheduling" : "Sign in to access your schedule";
+                                        font-size: 14px;
+                                        color: Theme.muted-foreground;
+                                        horizontal-alignment: center;
                                         wrap: word-wrap;
                                     }
                                 }
-                            }
 
-                            // Username Input
-                            VerticalBox {
-                                padding: 0px;
-                                spacing: 6px;
+                                // Error Banner
+                                if root.error-message != "" : Rectangle {
+                                    background: #d32f2f.transparentize(0.85);
+                                    border-color: #d32f2f;
+                                    border-width: 1px;
+                                    border-radius: 6px;
 
-                                Text {
-                                    text: "Username";
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    color: Theme.foreground;
-                                }
-
-                                username-input := LineEdit {
-                                    text <=> root.username;
-                                    placeholder-text: "Enter your username";
-                                    input-type: InputType.text;
-                                    min-height: 42px;
-                                    enabled: !root.is-loading;
-                                    accepted => {
-                                        password-input.focus();
-                                    }
-                                }
-                            }
-
-                            // Password Input
-                            VerticalBox {
-                                padding: 0px;
-                                spacing: 6px;
-
-                                Text {
-                                    text: "Password";
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    color: Theme.foreground;
-                                }
-
-                                password-input := LineEdit {
-                                    text <=> root.password;
-                                    placeholder-text: "";
-                                    input-type: InputType.password;
-                                    min-height: 42px;
-                                    enabled: !root.is-loading;
-                                    accepted => {
-                                        if (!root.is-register-mode && !root.is-loading && root.username != "" && root.password != "") {
-                                            root.login-requested(root.username, root.password, root.remember-me);
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Confirm Password Input (register mode only)
-                            if root.is-register-mode : VerticalBox {
-                                padding: 0px;
-                                spacing: 6px;
-
-                                Text {
-                                    text: "Confirm Password";
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    color: Theme.foreground;
-                                }
-
-                                confirm-password-input := LineEdit {
-                                    text <=> root.confirm-password;
-                                    placeholder-text: "";
-                                    input-type: InputType.password;
-                                    min-height: 42px;
-                                    enabled: !root.is-loading;
-                                    accepted => {
-                                        if (!root.is-loading && root.username != "" && root.password != "" && !root.passwords-mismatch) {
-                                            root.register-requested(root.username, root.password, root.remember-me);
+                                    HorizontalBox {
+                                        padding: 10px;
+                                        Text {
+                                            text: root.error-message;
+                                            color: Theme.error;
+                                            font-size: 13px;
+                                            wrap: word-wrap;
                                         }
                                     }
                                 }
 
-                                if root.passwords-mismatch : Text {
-                                    text: "Passwords do not match";
-                                    color: Theme.error;
-                                    font-size: 12px;
-                                }
-                            }
+                                // Username Input
+                                VerticalBox {
+                                    padding: 0px;
+                                    spacing: 6px;
 
-                            // Remember Me Row
-                            if !root.is-register-mode : CheckBox {
-                                text: "Keep me signed in";
-                                checked <=> root.remember-me;
-                                enabled: !root.is-loading;
-                            }
+                                    Text {
+                                        text: "Username";
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.foreground;
+                                    }
 
-                            // Action Buttons
-                            HorizontalBox {
-                                padding: 0px;
-                                spacing: 10px;
-
-                                Button {
-                                    text: "Cancel";
-                                    min-height: 44px;
-                                    enabled: !root.is-loading;
-                                    clicked => {
-                                        root.cancel-requested();
-                                        root.switch-to-sign-in();
-                                        root.close();
+                                    username-input := LineEdit {
+                                        text <=> root.username;
+                                        placeholder-text: "Enter your username";
+                                        input-type: InputType.text;
+                                        min-height: 42px;
+                                        enabled: !root.is-loading;
+                                        accepted => {
+                                            password-input.focus();
+                                        }
                                     }
                                 }
 
-                                Button {
-                                    text: root.is-loading
-                                        ? (root.is-register-mode ? "Creating account..." : "Signing in...")
-                                        : (root.is-register-mode ? "Register" : "Sign In");
-                                    primary: true;
-                                    min-height: 44px;
-                                    horizontal-stretch: 1;
-                                    enabled: !root.is-loading && root.username != "" && root.password != ""
-                                        && (!root.is-register-mode || (root.confirm-password != "" && !root.passwords-mismatch));
+                                // Password Input
+                                VerticalBox {
+                                    padding: 0px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        text: "Password";
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.foreground;
+                                    }
+
+                                    password-input := LineEdit {
+                                        text <=> root.password;
+                                        placeholder-text: "";
+                                        input-type: InputType.password;
+                                        min-height: 42px;
+                                        enabled: !root.is-loading;
+                                        accepted => {
+                                            if (!root.is-register-mode && !root.is-loading && root.username != "" && root.password != "") {
+                                                root.login-requested(root.username, root.password, root.remember-me);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Confirm Password Input (register mode only)
+                                if root.is-register-mode : VerticalBox {
+                                    padding: 0px;
+                                    spacing: 6px;
+
+                                    Text {
+                                        text: "Confirm Password";
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.foreground;
+                                    }
+
+                                    confirm-password-input := LineEdit {
+                                        text <=> root.confirm-password;
+                                        placeholder-text: "";
+                                        input-type: InputType.password;
+                                        min-height: 42px;
+                                        enabled: !root.is-loading;
+                                        accepted => {
+                                            if (!root.is-loading && root.username != "" && root.password != "" && !root.passwords-mismatch) {
+                                                root.register-requested(root.username, root.password, root.remember-me);
+                                            }
+                                        }
+                                    }
+
+                                    if root.passwords-mismatch : Text {
+                                        text: "Passwords do not match";
+                                        color: Theme.error;
+                                        font-size: 12px;
+                                    }
+                                }
+
+                                // Remember Me Row
+                                if !root.is-register-mode : CheckBox {
+                                    text: "Keep me signed in";
+                                    checked <=> root.remember-me;
+                                    enabled: !root.is-loading;
+                                }
+
+                                // Action Buttons
+                                HorizontalBox {
+                                    padding: 0px;
+                                    spacing: 10px;
+
+                                    Button {
+                                        text: "Cancel";
+                                        min-height: 44px;
+                                        enabled: !root.is-loading;
+                                        clicked => {
+                                            root.cancel-requested();
+                                            root.switch-to-sign-in();
+                                            root.close();
+                                        }
+                                    }
+
+                                    Button {
+                                        text: root.is-loading
+                                            ? (root.is-register-mode ? "Creating account..." : "Signing in...")
+                                            : (root.is-register-mode ? "Register" : "Sign In");
+                                        primary: true;
+                                        min-height: 44px;
+                                        horizontal-stretch: 1;
+                                        enabled: !root.is-loading && root.username != "" && root.password != ""
+                                            && (!root.is-register-mode || (root.confirm-password != "" && !root.passwords-mismatch));
+                                        clicked => {
+                                            root.error-message = "";
+                                            if (root.is-register-mode) {
+                                                root.register-requested(root.username, root.password, root.remember-me);
+                                            } else {
+                                                root.login-requested(root.username, root.password, root.remember-me);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Mode Switch Link
+                                TouchArea {
                                     clicked => {
-                                        root.error-message = "";
                                         if (root.is-register-mode) {
-                                            root.register-requested(root.username, root.password, root.remember-me);
+                                            root.switch-to-sign-in();
                                         } else {
-                                            root.login-requested(root.username, root.password, root.remember-me);
+                                            root.switch-to-register();
                                         }
                                     }
-                                }
-                            }
 
-                            // Mode Switch Link
-                            TouchArea {
-                                clicked => {
-                                    if (root.is-register-mode) {
-                                        root.switch-to-sign-in();
-                                    } else {
-                                        root.switch-to-register();
+                                    Text {
+                                        text: root.is-register-mode ? "Already have an account? Sign in" : "Need an account? Register";
+                                        font-size: 13px;
+                                        horizontal-alignment: center;
+                                        color: Theme.accent;
                                     }
-                                }
-
-                                Text {
-                                    text: root.is-register-mode ? "Already have an account? Sign in" : "Need an account? Register";
-                                    font-size: 13px;
-                                    horizontal-alignment: center;
-                                    color: Theme.accent;
                                 }
                             }
                         }

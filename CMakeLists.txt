@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(my_application LANGUAGES C CXX)
+project(scheduler LANGUAGES C CXX)
 
 find_package(Slint 1.19 QUIET)
 if (NOT Slint_FOUND)
@@ -89,7 +89,8 @@ set(scheduler_sources
     src/crypto/e2e.cpp
     src/schedule_handler/schedule_service.cpp
     src/components/login/login.cpp
-    src/components/account/account.cpp
+    src/components/settings/settings.cpp
+    src/settings/settings_service.cpp
     src/components/schedule/schedule.cpp
     src/components/confirm/confirm.cpp
     src/components/entry/entry.cpp
@@ -97,44 +98,46 @@ set(scheduler_sources
     src/components/push_back/push_back.cpp
     src/components/theme/theme.cpp
     src/vault/key_store.cpp
+    src/reminders/notification.cpp
+    src/reminders/reminder_service.cpp
     src/components/schedule/local_time.cpp
     src/json/json.hpp
 )
 
 if(ANDROID)
-    add_library(my_application SHARED ${scheduler_sources})
-    target_compile_definitions(my_application PRIVATE NDEBUG)
+    add_library(scheduler SHARED ${scheduler_sources})
+    target_compile_definitions(scheduler PRIVATE NDEBUG)
 else()
-    add_executable(my_application ${scheduler_sources})
+    add_executable(scheduler ${scheduler_sources})
 endif()
 
-target_include_directories(my_application PRIVATE src)
+target_include_directories(scheduler PRIVATE src)
 
 # --- Server ---
 # The build configuration picks the server: Debug (or no build type) is for development.
 set(SCHEDULER_DEV_SERVER_URL "http://127.0.0.1:8080" CACHE STRING "Server used by Debug builds")
 set(SCHEDULER_RELEASE_SERVER_URL "https://sartorra.ca/scheduler" CACHE STRING "Server used by Release builds")
 set(is_release "$<CONFIG:Release,RelWithDebInfo,MinSizeRel>")
-target_compile_definitions(my_application PRIVATE
+target_compile_definitions(scheduler PRIVATE
     SCHEDULER_SERVER_URL="$<IF:${is_release},${SCHEDULER_RELEASE_SERVER_URL},${SCHEDULER_DEV_SERVER_URL}>"
     # Keeps a release build's saved files apart from a development build's.
     SCHEDULER_DATA_PREFIX="$<${is_release}:release->"
 )
 
-target_link_libraries(my_application PRIVATE
+target_link_libraries(scheduler PRIVATE
     Slint::Slint
     CURL::libcurl
     monocypher
 )
-slint_target_sources(my_application .)
+slint_target_sources(scheduler .)
 
 if(ANDROID)
-    target_link_libraries(my_application PRIVATE log)
+    target_link_libraries(scheduler PRIVATE log)
 endif()
 
 # On Windows, winit (Slint's windowing backend) needs Imm32 for IME support.
 if (WIN32)
-    target_link_libraries(my_application PRIVATE Imm32 Bcrypt Crypt32)
+    target_link_libraries(scheduler PRIVATE Imm32 Bcrypt Crypt32 Advapi32 windowsapp)
 endif()
 
 # On Windows, copy runtime DLLs next to the application binary so that they're found.
@@ -142,7 +145,7 @@ endif()
 # would otherwise leave `cmake -E copy` with no source argument; fall back to a no-op
 # ("cmake -E true") in that case.
 if (WIN32)
-    add_custom_command(TARGET my_application POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E $<IF:$<BOOL:$<TARGET_RUNTIME_DLLS:my_application>>,copy,true> $<TARGET_RUNTIME_DLLS:my_application> $<TARGET_FILE_DIR:my_application>
+    add_custom_command(TARGET scheduler POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E $<IF:$<BOOL:$<TARGET_RUNTIME_DLLS:scheduler>>,copy,true> $<TARGET_RUNTIME_DLLS:scheduler> $<TARGET_FILE_DIR:scheduler>
         COMMAND_EXPAND_LISTS)
 endif()

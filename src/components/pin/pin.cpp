@@ -21,8 +21,8 @@ bool is_valid_pin(const std::string& pin) {
 }
 
 PinController::PinController(slint::ComponentHandle<AppWindow> ui, scheduler::auth::AuthService& auth_service,
-    scheduler::vault::KeyStore& store)
-    : ui_(ui), auth_service_(auth_service), store_(store) {
+    scheduler::vault::KeyStore& store, scheduler::schedule_handler::ScheduleService& schedule_service)
+    : ui_(ui), auth_service_(auth_service), store_(store), schedule_service_(schedule_service) {
 
     ui->on_unlock_requested([this]() {
         show(true, false);
@@ -32,7 +32,19 @@ PinController::PinController(slint::ComponentHandle<AppWindow> ui, scheduler::au
             const auto saved = store_.load(auth_service_.current_session().username);
             return saved && !saved->key.empty();
         }();
-        show(remembered, true);
+        const bool no_pin = auth_service_.current_session().no_pin;
+        show(no_pin || remembered, true, no_pin);
+    });
+    ui->on_pin_skipped([this]() {
+        skip();
+    });
+    ui->on_pin_needed([this]() {
+        // Once for each session, so that Cancel is respected.
+        const std::string token = auth_service_.current_session().token;
+        if (token != asked_token_) {
+            asked_token_ = token;
+            show(true, true);
+        }
     });
     ui->on_pin_submitted([this]() {
         submit();
@@ -53,7 +65,10 @@ void PinController::restore() {
     }
     auth_service_.set_seed(session.token, saved->seed);
     if (!saved->key.empty()) {
-        auth_service_.set_key(session.token, saved->key);
+        auth_service_.set_key(session.token, saved->key, saved->no_pin, saved->converting);
+        if (auto ui = ui_.lock()) {
+            (*ui)->set_no_pin(saved->no_pin);
+        }
         return;
     }
     slint::invoke_from_event_loop([this]() {
@@ -61,12 +76,15 @@ void PinController::restore() {
     });
 }
 
-void PinController::show(bool remember, bool can_cancel) {
+void PinController::show(bool remember, bool can_cancel, bool setting) {
     auto ui = ui_.lock();
     if (!ui) {
         return;
     }
     (*ui)->set_pin("");
+    (*ui)->set_pin_confirmation("");
+    (*ui)->set_pin_setting(setting);
+    (*ui)->set_pin_warning(false);
     (*ui)->set_pin_error("");
     (*ui)->set_pin_loading(false);
     (*ui)->set_pin_can_remember(auth_service_.current_session().persisted);
@@ -85,35 +103,107 @@ void PinController::submit() {
         (*ui)->set_pin_error("The PIN needs at least 6 digits.");
         return;
     }
+    const bool setting = (*ui)->get_pin_setting();
+    if (setting && pin != std::string((*ui)->get_pin_confirmation())) {
+        (*ui)->set_pin_error("The two PINs don't match.");
+        return;
+    }
     (*ui)->set_pin_error("");
     (*ui)->set_pin_loading(true);
     const bool remember = (*ui)->get_pin_remember();
 
-    std::thread([this, pin, remember, session = auth_service_.current_session()]() {
+    std::thread([this, pin, remember, setting, session = auth_service_.current_session()]() {
         std::string key = scheduler::crypto::derive_data_key(session.username, session.seed, pin);
+        const std::string open_key = scheduler::crypto::derive_data_key(session.username, session.seed, "");
+        const auto survey = schedule_service_.survey_keys(key, open_key);
 
-        slint::invoke_from_event_loop([this, key = std::move(key), remember, token = session.token]() {
+        slint::invoke_from_event_loop([this, key = std::move(key), survey, remember, setting, session]() {
             auto ui = ui_.lock();
-            const auto current = auth_service_.current_session();
             // Signed out, or signed in again, while the key was being made.
-            if (!ui || current.token != token || !auth_service_.set_key(token, key)) {
+            if (!ui || auth_service_.current_session().token != session.token) {
                 return;
             }
-            // A session that isn't kept asks for the password next time, so nothing is saved.
-            if (!current.persisted) {
-                store_.forget();
-            } else if (!store_.save(current.username, {current.seed, remember ? key : std::string()})) {
-                std::cerr << "Could not save the key on this device." << std::endl;
+            if (setting) {
+                // Never encrypt again without knowing what is there.
+                if (!survey) {
+                    return fail("Your events couldn't be checked. Try again when the server can be reached.");
+                }
+                if (survey->neither > 0) {
+                    return fail("Some events don't open with this PIN. If you set one on another device, enter that one.");
+                }
+                unlock(session, key, remember, false, survey->without_pin > 0);
+                return;
             }
-            close();
-            (*ui)->invoke_refresh_schedule();
+            // Unchecked when the server can't be reached, as a PIN is never verified.
+            if (survey && survey->with_pin == 0 && survey->without_pin > 0) {
+                return fail("This account has no PIN. Continue without one, then set it in Settings.");
+            }
+            // Events left over from setting the PIN are finished off, once one shows that this is it.
+            const bool converting = survey && survey->with_pin > 0 && survey->without_pin > 0 && survey->neither == 0;
+            unlock(session, key, remember, false, converting);
         });
     }).detach();
+}
+
+void PinController::skip() {
+    auto ui = ui_.lock();
+    if (!ui || (*ui)->get_pin_loading()) {
+        return;
+    }
+    (*ui)->set_pin_warning(false);
+    (*ui)->set_pin_error("");
+    (*ui)->set_pin_loading(true);
+
+    std::thread([this, session = auth_service_.current_session()]() {
+        std::string key = scheduler::crypto::derive_data_key(session.username, session.seed, "");
+        const auto survey = schedule_service_.survey_keys(key, key);
+
+        slint::invoke_from_event_loop([this, key = std::move(key), survey, session]() {
+            auto ui = ui_.lock();
+            if (!ui || auth_service_.current_session().token != session.token) {
+                return;
+            }
+            if (!survey) {
+                return fail("Your events couldn't be checked. Try again when the server can be reached.");
+            }
+            if (survey->neither > 0) {
+                return fail("This account has events protected by a PIN, so it is needed.");
+            }
+            // The key is all that signing in again would give, so it is always kept.
+            unlock(session, key, true, true, false);
+        });
+    }).detach();
+}
+
+void PinController::unlock(const scheduler::auth::AuthSession& session, const std::string& key, bool remember,
+    bool no_pin, bool converting)
+{
+    auto ui = ui_.lock();
+    if (!ui || !auth_service_.set_key(session.token, key, no_pin, converting)) {
+        return;
+    }
+    // A session that isn't kept asks for the password next time, so nothing is saved.
+    if (!session.persisted) {
+        store_.forget();
+    } else if (!store_.save(session.username, {session.seed, remember ? key : std::string(), no_pin, converting})) {
+        std::cerr << "Could not save the key on this device." << std::endl;
+    }
+    (*ui)->set_no_pin(no_pin);
+    close();
+    (*ui)->invoke_refresh_schedule();
+}
+
+void PinController::fail(const std::string& message) {
+    if (auto ui = ui_.lock()) {
+        (*ui)->set_pin_loading(false);
+        (*ui)->set_pin_error(slint::SharedString(message));
+    }
 }
 
 void PinController::close() {
     if (auto ui = ui_.lock()) {
         (*ui)->set_pin("");
+        (*ui)->set_pin_confirmation("");
         (*ui)->invoke_close_pin();
     }
 }

@@ -11,6 +11,10 @@ struct SavedKeys {
     std::string seed;
     /// The encryption key, or empty if the PIN is to be asked at each start.
     std::string key;
+    /// See auth::AuthSession::no_pin.
+    bool no_pin = false;
+    /// See auth::AuthSession::converting.
+    bool converting = false;
 };
 
 /// Keeps one account's SavedKeys in a file, encrypted with DPAPI on Windows.
@@ -27,6 +31,9 @@ class KeyStore {
 
         /// @return What is saved for this account, if anything usable.
         std::optional<SavedKeys> load(const std::string& username) const;
+
+        /// Clears `converting` in what is saved for this account.
+        void finish_converting(const std::string& username) const;
 
         /// Deletes what is saved.
         void forget() const;

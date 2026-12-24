@@ -40,6 +40,15 @@ export struct CalendarDay {
     is-today: bool,
 }
 
+// One switch on the Settings screen. See docs/SETTINGS.md.
+export struct SettingItem {
+    key: string,
+    category: string,
+    label: string,
+    detail: string,
+    value: bool,
+}
+
 export struct ScheduleItem {
     id: string,
     title: string,

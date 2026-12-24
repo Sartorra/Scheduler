@@ -1,14 +1,19 @@
-package com.example.myapplication;
+package ca.sartorra.scheduler;
 
+import android.Manifest;
 import android.app.NativeActivity;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.FileObserver;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.view.WindowInsetsController;
 
 public class MainActivity extends NativeActivity {
+    private FileObserver reminderObserver;
+
     static {
         System.loadLibrary("c++_shared");
     }
@@ -22,8 +27,39 @@ public class MainActivity extends NativeActivity {
             throw new RuntimeException(e);
         }
         passSystemColors();
+        watchReminders();
+        askToNotify();
         super.onCreate(savedInstanceState);
         matchSystemBars(getResources().getConfiguration());
+    }
+
+    // The native code writes the pending reminders to a file, by renaming a
+    // complete one over it; this turns it into alarms.
+    @SuppressWarnings("deprecation") // The replacement needs API 29.
+    private void watchReminders() {
+        reminderObserver = new FileObserver(getFilesDir().getAbsolutePath(), FileObserver.MOVED_TO) {
+            @Override
+            public void onEvent(int event, String path) {
+                if (Reminders.FILE_NAME.equals(path)) {
+                    Reminders.schedule(getApplicationContext());
+                }
+            }
+        };
+        reminderObserver.startWatching();
+        Reminders.schedule(this);
+    }
+
+    private void askToNotify() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 0);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        reminderObserver.stopWatching();
+        super.onDestroy();
     }
 
     // The Material You palette, which follows the wallpaper. The order is the one

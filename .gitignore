@@ -51,6 +51,12 @@ schedule_cache.json
 release-session.json
 release-key.json
 release-schedule_cache.json
+reminders.json
+reminders.json.tmp
+release-reminders.json
+release-reminders.json.tmp
+settings.json
+release-settings.json
 
 # Machine-specific Android SDK path
 local.properties

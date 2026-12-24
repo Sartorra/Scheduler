@@ -1,11 +1,21 @@
 #pragma once
 
 #include "features/feature.h"
+#include "settings/settings_service.h"
 
 #include <cstdint>
 #include <string>
 
 namespace scheduler::features {
+
+/// Key of the Push Back setting: whether events can be pushed back, with their limits and counts.
+inline constexpr const char* kPushBackSetting = "push_back";
+
+/// Adds the Push Back setting.
+inline void add_push_back_setting(scheduler::settings::SettingsService& settings) {
+    settings.add({kPushBackSetting, "Push Back",
+        "Move events to a later day from the agenda, and enforce their limits.", true, true, "Push Back"});
+}
 
 /// How often one entry has been pushed back to a later day.
 struct PushBack {

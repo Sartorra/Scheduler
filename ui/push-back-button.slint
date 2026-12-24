@@ -1,5 +1,6 @@
 import { Button, VerticalBox } from "std-widgets.slint";
 import { Theme } from "types.slint";
+import { BackScope } from "back-scope.slint";
 
 // A split button: push back by a day, or open the dropdown to choose a date.
 export component PushBackButton inherits HorizontalLayout {
@@ -16,14 +17,28 @@ export component PushBackButton inherits HorizontalLayout {
         clicked => { root.next-day(); }
     }
 
-    arrow := Button {
-        // An image, because not every font has an arrow character.
-        icon: @image-url("arrow-down.svg");
-        colorize-icon: true;
-        accessible-label: "More push back options";
-        min-width: 32px;
-        enabled: root.enabled;
-        clicked => { menu.show(); }
+    // The arrow sits on the button, as the Material style's padding would squeeze an icon out.
+    arrow := Rectangle {
+        width: 32px;
+
+        arrow-button := Button {
+            width: 100%;
+            height: 100%;
+            accessible-label: "More push back options";
+            enabled: root.enabled;
+            clicked => { menu.show(); }
+        }
+
+        // Drawn, because not every font has an arrow character.
+        Path {
+            width: 16px;
+            height: 16px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            fill: Theme.foreground;
+            opacity: arrow-button.enabled ? 1 : 0.4;
+            commands: "M3 5.5 L13 5.5 L8 11 Z";
+        }
     }
 
     menu := PopupWindow {
@@ -31,6 +46,15 @@ export component PushBackButton inherits HorizontalLayout {
         x: arrow.x + arrow.width - self.width;
         y: arrow.y + arrow.height;
         width: 200px;
+
+        BackScope {
+            width: 0px;
+            height: 0px;
+            back => {
+                menu.close();
+                true
+            }
+        }
 
         Rectangle {
             background: Theme.card-background;

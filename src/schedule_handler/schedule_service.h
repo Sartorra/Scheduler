@@ -4,6 +4,7 @@
 #include "net/https_client.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -68,11 +69,30 @@ struct GetScheduleResult {
     ScheduleError error;
 };
 
+/// How far a sync goes to the server.
+enum class SyncMode {
+    /// Returns the local copy, downloading only what was never fetched.
+    Saved,
+    /// Also checks that the copy of the window is current.
+    Check,
+    /// Also checks everything else in the local copy.
+    Everything,
+};
+
 struct SyncScheduleResult {
     bool success = false;
     bool up_to_date = false;
     std::vector<ScheduleEntry> entries;
     ScheduleError error;
+};
+
+/// How the account's encrypted events open with a PIN's key and with the key
+/// made without one. Events that were never encrypted are not counted.
+struct KeySurvey {
+    int with_pin = 0;
+    int without_pin = 0;
+    /// Events neither key opens.
+    int neither = 0;
 };
 
 /// Computes the checksum /check_schedule expects for a set of entries (see
@@ -142,11 +162,24 @@ class ScheduleService {
         /// whole. Otherwise the hash of the local entries goes to
         /// /check_schedule, and a range that doesn't match is halved and checked
         /// again until it is at most a week long, which is then downloaded.
-        /// Concurrent calls run one at a time.
+        /// Concurrent calls run one at a time. While the session is `converting`,
+        /// events saved without a PIN are first encrypted with its key.
         /// @param start_epoch Unix seconds; start of the window.
         /// @param end_epoch Unix seconds; end of the window. Must not be before start_epoch.
-        /// @return The current entries overlapping the window, or an error.
-        SyncScheduleResult sync_schedule(std::int64_t start_epoch, std::int64_t end_epoch);
+        /// A local entry is only replaced by a higher version of it.
+        /// @param mode With SyncMode::Saved, nothing fetched before is checked.
+        /// @return The entries overlapping the window, or an error.
+        SyncScheduleResult sync_schedule(std::int64_t start_epoch, std::int64_t end_epoch, SyncMode mode = SyncMode::Check);
+
+        /// Downloads every event and tries both keys on it.
+        /// @param pin_key Key made with a PIN.
+        /// @param open_key Key made without one.
+        /// @return Nothing if the events could not be fetched.
+        std::optional<KeySurvey> survey_keys(const std::string& pin_key, const std::string& open_key) const;
+
+        /// @param listener Given the username, on a background thread, once
+        ///        nothing is left to encrypt with a new PIN.
+        void on_converted(std::function<void(const std::string&)> listener);
 
         /// Loads the on-disk sync cache into memory, replacing whatever is
         /// currently cached.
@@ -167,10 +200,16 @@ class ScheduleService {
         std::set<std::int64_t> synced_blocks_;
         /// User that entries_ belongs to.
         std::int64_t cache_user_id_ = 0;
+        /// Name of that user, so that the local copy can be read offline.
+        std::string cache_username_;
         /// Token that user_id_ was looked up with.
         std::string user_id_token_;
         std::int64_t user_id_ = 0;
+        std::function<void(const std::string&)> converted_listener_;
 
+        /// Encrypts with the session's key the events that only open without a PIN.
+        /// Does not go through check_key(), which they would fail.
+        void convert_to_pin(const scheduler::auth::AuthSession& session);
         std::string build_url(const std::string& path) const;
         bool save_cache_to_disk() const;
         /// Cached entries overlapping the window, by the server's rule.

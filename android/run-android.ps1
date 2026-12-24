@@ -16,5 +16,7 @@ if (-not (& $adb devices | Select-String "emulator-")) {
 $task = if ($Release) { "installRelease" } else { "installDebug" }
 & $gradle $task
 if ($LASTEXITCODE -eq 0) {
-    & $adb shell am start -n com.example.myapplication/.MainActivity
+    # On Android, 127.0.0.1 is the device itself, so forward the development server's port to the PC.
+    if (-not $Release) { & $adb reverse tcp:8080 tcp:8080 }
+    & $adb shell am start -n ca.sartorra.scheduler/.MainActivity
 }

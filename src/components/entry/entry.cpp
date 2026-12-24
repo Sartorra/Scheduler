@@ -1,5 +1,6 @@
 #include "entry.h"
 
+#include "components/reminder_choice.h"
 #include "components/schedule/local_time.h"
 
 #include <algorithm>
@@ -25,8 +26,8 @@ int minutes_of(std::int64_t epoch) {
 }
 
 EntryController::EntryController(slint::ComponentHandle<AppWindow> ui, scheduler::schedule_handler::ScheduleService& schedule_service,
-    ScheduleController& schedule, ConfirmController& confirm)
-    : ui_(ui), schedule_service_(schedule_service), schedule_(schedule), confirm_(confirm) {
+    ScheduleController& schedule, ConfirmController& confirm, const scheduler::settings::SettingsService& settings)
+    : ui_(ui), schedule_service_(schedule_service), schedule_(schedule), confirm_(confirm), settings_(settings) {
 
     ui->on_entry_open_requested([this](slint::SharedString id) {
         open(std::string(id));
@@ -37,6 +38,10 @@ EntryController::EntryController(slint::ComponentHandle<AppWindow> ui, scheduler
     ui->on_entry_delete_requested([this]() {
         ask_delete();
     });
+}
+
+int EntryController::saved_reminder_index() const {
+    return reminder_index(reminder_.read(base_).value_or(scheduler::features::Reminder{}).minutes);
 }
 
 void EntryController::open(const std::string& schedule_id) {
@@ -70,6 +75,7 @@ void EntryController::fill_form() {
     (*ui)->set_edit_start(minutes_of(base_.start_epoch));
     (*ui)->set_edit_end(minutes_of(base_.end_epoch));
     (*ui)->set_edit_location(slint::SharedString(base_.description));
+    (*ui)->set_edit_reminder(saved_reminder_index());
 
     const std::int64_t span = day_of(base_.end_epoch) - day_of(base_.start_epoch);
     std::string hint;
@@ -111,7 +117,7 @@ void EntryController::save() {
     }
 
     // Moving to a later day is a push back, and is held to the same limit.
-    if (day > old_day) {
+    if (day > old_day && settings_.get(scheduler::features::kPushBackSetting)) {
         if (push_back_.read(base_).value_or(scheduler::features::PushBack{}).limit_reached()) {
             (*ui)->set_edit_error("This event can't be pushed back any more.");
             return;
@@ -120,6 +126,14 @@ void EntryController::save() {
             (*ui)->set_edit_error("The push back couldn't be recorded, so the event was not saved.");
             return;
         }
+    }
+
+    // An untouched choice leaves misc_data exactly as it was.
+    const int reminder = (*ui)->get_edit_reminder();
+    if (settings_.get(scheduler::features::kRemindersSetting) && reminder != saved_reminder_index()
+        && !reminder_.write(updated, {kReminderMinutes.at(reminder)})) {
+        (*ui)->set_edit_error("The reminder couldn't be saved.");
+        return;
     }
 
     (*ui)->set_is_entry_deleting(false);

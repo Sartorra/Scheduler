@@ -1,0 +1,25 @@
+// Holds the keyboard focus of the popup it is in, so that Android's Back
+// gesture or button reaches it.
+export component BackScope inherits FocusScope {
+    // Returns false to leave Back to the system.
+    callback back() -> bool;
+
+    property <bool> has-taken-focus;
+
+    // Showing a popup takes the focus away, so it is claimed just afterwards.
+    Timer {
+        interval: 1ms;
+        running: !root.has-taken-focus;
+        triggered => {
+            root.has-taken-focus = true;
+            root.focus();
+        }
+    }
+
+    key-pressed(event) => {
+        if (event.text == Key.Back && root.back()) {
+            return accept;
+        }
+        reject
+    }
+}

@@ -1,10 +1,14 @@
 #include "schedule.h"
 
+#include "auto_sync.h"
 #include "local_time.h"
+#include "components/reminder_choice.h"
 #include "features/push_back.h"
+#include "features/reminder.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <ctime>
 #include <iostream>
 #include <string>
@@ -123,31 +127,32 @@ bool same_entries(
 
 }
 
-ScheduleController::ScheduleController(slint::ComponentHandle<AppWindow> ui, scheduler::schedule_handler::ScheduleService& schedule_service, ConfirmController& confirm)
-    : ui_(ui), schedule_service_(schedule_service), confirm_(confirm) {
+ScheduleController::ScheduleController(slint::ComponentHandle<AppWindow> ui, scheduler::schedule_handler::ScheduleService& schedule_service,
+    ConfirmController& confirm, scheduler::settings::SettingsService& settings)
+    : ui_(ui), schedule_service_(schedule_service), confirm_(confirm), settings_(settings) {
 
     ui->on_refresh_schedule([this]() {
-        refresh_current_day();
+        refresh_current_day(browse_mode());
     });
 
     ui->on_prev_day([this]() {
         day_offset_ -= 1;
         update_date_label();
-        refresh_current_day();
+        refresh_current_day(browse_mode());
     });
 
     ui->on_next_day([this]() {
         day_offset_ += 1;
         update_date_label();
-        refresh_current_day();
+        refresh_current_day(browse_mode());
     });
 
     ui->on_today_requested([this]() {
-        show_day(0);
+        show_day(0, browse_mode());
     });
 
     ui->on_date_selected([this](const auto& date) {
-        show_day(day_offset_of(date.year, date.month, date.day));
+        show_day(day_offset_of(date.year, date.month, date.day), browse_mode());
     });
 
     ui->on_calendar_opened([this]() {
@@ -163,8 +168,45 @@ ScheduleController::ScheduleController(slint::ComponentHandle<AppWindow> ui, sch
         add_entry(std::string(title), start_minutes, end_minutes, std::string(location));
     });
 
+    settings_.on_change(kAutoSyncSetting, [this](bool on) {
+        auto ui = ui_.lock();
+        if (!ui || !(*ui)->get_is_authenticated()) {
+            return;
+        }
+        if (on) {
+            refresh_current_day();
+        } else if (refresh_listener_) {
+            // What follows the agenda, such as reminders, stops checking too.
+            refresh_listener_();
+        }
+    });
+    settings_.on_change(scheduler::features::kRemindersSetting, [this](bool on) {
+        if (auto ui = ui_.lock()) {
+            (*ui)->set_show_reminders(on);
+        }
+    });
+    settings_.on_change(scheduler::features::kPushBackSetting, [this](bool on) {
+        if (auto ui = ui_.lock()) {
+            (*ui)->set_show_push_back(on);
+            (*ui)->set_push_error("");
+        }
+    });
+    ui->set_show_reminders(settings_.get(scheduler::features::kRemindersSetting));
+    ui->set_show_push_back(settings_.get(scheduler::features::kPushBackSetting));
+
+    auto_sync_timer_.start(slint::TimerMode::Repeated, std::chrono::minutes(15), [this]() {
+        if (settings_.get(kAutoSyncSetting)) {
+            refresh_current_day();
+        }
+    });
+
     update_date_label();
-    refresh_current_day();
+    refresh_current_day(browse_mode());
+}
+
+scheduler::schedule_handler::SyncMode ScheduleController::browse_mode() const {
+    using scheduler::schedule_handler::SyncMode;
+    return settings_.get(kAutoSyncSetting) ? SyncMode::Check : SyncMode::Saved;
 }
 
 std::optional<scheduler::schedule_handler::ScheduleEntry> ScheduleController::shown_entry(const std::string& schedule_id) const {
@@ -176,10 +218,14 @@ std::optional<scheduler::schedule_handler::ScheduleEntry> ScheduleController::sh
     return std::nullopt;
 }
 
-void ScheduleController::show_day(std::int64_t day_offset) {
+void ScheduleController::show_day(std::int64_t day_offset, scheduler::schedule_handler::SyncMode mode) {
     day_offset_ = day_offset;
     update_date_label();
-    refresh_current_day();
+    refresh_current_day(mode);
+}
+
+void ScheduleController::on_refresh(std::function<void()> listener) {
+    refresh_listener_ = std::move(listener);
 }
 
 void ScheduleController::update_date_label() {
@@ -227,8 +273,8 @@ void ScheduleController::show_month(int months) {
     const std::int64_t end_epoch = compute_day_start_epoch(first_day_of(months + 1)) - 1;
     const std::string username((*ui)->get_current_username());
 
-    std::thread([this, start_epoch, end_epoch, months, request, username]() {
-        auto result = schedule_service_.sync_schedule(start_epoch, end_epoch);
+    std::thread([this, start_epoch, end_epoch, months, request, username, mode = browse_mode()]() {
+        auto result = schedule_service_.sync_schedule(start_epoch, end_epoch, mode);
 
         slint::invoke_from_event_loop([this, result = std::move(result), months, request, username]() {
             auto ui = ui_.lock();
@@ -246,7 +292,7 @@ void ScheduleController::show_month(int months) {
     }).detach();
 }
 
-void ScheduleController::refresh_current_day() {
+void ScheduleController::refresh_current_day(scheduler::schedule_handler::SyncMode mode) {
     auto ui = ui_.lock();
     if (!ui) {
         return;
@@ -260,8 +306,8 @@ void ScheduleController::refresh_current_day() {
     const std::int64_t day_offset = day_offset_;
     const std::string username((*ui)->get_current_username());
 
-    std::thread([this, start_epoch, end_epoch, request, day_offset, username]() {
-        auto result = schedule_service_.sync_schedule(start_epoch, end_epoch);
+    std::thread([this, start_epoch, end_epoch, request, day_offset, username, mode]() {
+        auto result = schedule_service_.sync_schedule(start_epoch, end_epoch, mode);
 
         slint::invoke_from_event_loop([this, result = std::move(result), request, day_offset, username]() {
             auto ui = ui_.lock();
@@ -269,6 +315,10 @@ void ScheduleController::refresh_current_day() {
                 return;
             }
             (*ui)->set_is_syncing(false);
+            // Only now, so that it sees what this sync fetched.
+            if (refresh_listener_) {
+                refresh_listener_();
+            }
 
             // Signed out, or switched accounts, since this sync started.
             if (!(*ui)->get_is_authenticated() || std::string((*ui)->get_current_username()) != username) {
@@ -278,6 +328,12 @@ void ScheduleController::refresh_current_day() {
             if (!result.success) {
                 std::cerr << "Schedule sync failed: " << result.error.message << std::endl;
                 return;
+            }
+
+            // Without a PIN here, an event that won't open means one was set elsewhere.
+            if ((*ui)->get_no_pin() && std::any_of(result.entries.begin(), result.entries.end(),
+                    [](const auto& entry) { return entry.unreadable; })) {
+                (*ui)->invoke_pin_needed();
             }
 
             if (request > newest_applied_) {
@@ -330,7 +386,8 @@ void ScheduleController::add_entry(const std::string& title, int start_minutes, 
     // Blank means no limit, which needs no record.
     scheduler::schedule_handler::ScheduleEntry draft;
     const std::string max_text((*ui)->get_draft_max_pushbacks());
-    if (!max_text.empty()) {
+    // A hidden field's text is ignored.
+    if (settings_.get(scheduler::features::kPushBackSetting) && !max_text.empty()) {
         if (max_text.size() > 3 || max_text.find_first_not_of("0123456789") != std::string::npos) {
             (*ui)->set_add_error("Max pushbacks must be a whole number from 0 to 999.");
             return;
@@ -341,6 +398,14 @@ void ScheduleController::add_entry(const std::string& title, int start_minutes, 
             (*ui)->set_add_error("The pushback limit couldn't be saved.");
             return;
         }
+    }
+
+    // The default needs no record.
+    const int minutes = kReminderMinutes.at((*ui)->get_draft_reminder());
+    if (settings_.get(scheduler::features::kRemindersSetting) && minutes != scheduler::features::Reminder{}.minutes
+        && !scheduler::features::ReminderFeature().write(draft, {minutes})) {
+        (*ui)->set_add_error("The reminder couldn't be saved.");
+        return;
     }
 
     (*ui)->set_is_saving(true);
@@ -375,6 +440,7 @@ void ScheduleController::add_entry(const std::string& title, int start_minutes, 
             (*ui)->set_draft_end_chosen(false);
             (*ui)->set_draft_location("");
             (*ui)->set_draft_max_pushbacks("");
+            (*ui)->set_draft_reminder(reminder_index(scheduler::features::Reminder{}.minutes));
             (*ui)->invoke_close_quick_add();
             // Show the day the event landed on.
             show_day(day);

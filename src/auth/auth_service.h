@@ -58,6 +58,10 @@ struct AuthSession {
     std::string key;
     /// Derived from the password; with the PIN it makes the key.
     std::string seed;
+    /// True if `key` was made without a PIN.
+    bool no_pin = false;
+    /// True while events saved without a PIN still have to be encrypted with `key`.
+    bool converting = false;
     /// True if the session is saved to disk ("Keep me signed in").
     bool persisted = false;
 };
@@ -85,8 +89,14 @@ class AuthService {
 
         /// Unlocks the session with its encryption key, which is only kept in memory.
         /// @param token Token of the session the key was made for.
+        /// @param no_pin See AuthSession::no_pin.
+        /// @param converting See AuthSession::converting.
         /// @return False if that is no longer the current session.
-        bool set_key(const std::string& token, const std::string& key);
+        bool set_key(const std::string& token, const std::string& key, bool no_pin = false, bool converting = false);
+
+        /// Records that nothing is left to encrypt with the PIN.
+        /// @param token Token of the session that did it.
+        void finish_converting(const std::string& token);
 
     private:
         std::string base_url_;

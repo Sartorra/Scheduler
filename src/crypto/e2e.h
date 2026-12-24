@@ -21,7 +21,8 @@ std::string derive_login_secret(std::string_view username, std::string_view pass
 std::string derive_seed(std::string_view username, std::string_view password);
 
 /// Derives the encryption key, with the username and PIN as the salt. As slow
-/// as derive_login_secret().
+/// as derive_login_secret(). An empty PIN gives the key of an account without
+/// one, which only the password protects.
 /// @param seed From derive_seed().
 /// @return The raw 32-byte key. Never send it anywhere.
 std::string derive_data_key(std::string_view username, std::string_view seed, std::string_view pin);

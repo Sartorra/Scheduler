@@ -1,5 +1,6 @@
 import { ScrollView, Date } from "std-widgets.slint";
 import { QuickAddPanel } from "quick-add.slint";
+import { BackScope } from "back-scope.slint";
 
 // Edits or deletes one existing entry.
 export component EntryPopup inherits PopupWindow {
@@ -10,6 +11,8 @@ export component EntryPopup inherits PopupWindow {
     in-out property <int> start-minutes: -1;
     in-out property <int> end-minutes: -1;
     in-out property <string> event-location;
+    in-out property <int> reminder-index;
+    in property <bool> show-reminder;
     in property <string> hint;
     in property <string> error-message;
     in property <bool> is-busy;
@@ -18,49 +21,58 @@ export component EntryPopup inherits PopupWindow {
     callback save-requested();
     callback delete-requested();
 
-    // Backdrop dimming the main window behind the popup
-    Rectangle {
-        background: #000000.transparentize(0.45);
+    BackScope {
+        back => {
+            root.close();
+            true
+        }
 
-        ScrollView {
-            width: 100%;
-            height: 100%;
+        // Backdrop dimming the main window behind the popup
+        Rectangle {
+            background: #000000.transparentize(0.45);
 
-            VerticalLayout {
-                alignment: center;
-                padding: 20px;
+            ScrollView {
+                width: 100%;
+                height: 100%;
 
-                HorizontalLayout {
+                VerticalLayout {
                     alignment: center;
+                    padding: 20px;
 
-                    QuickAddPanel {
-                        max-width: 400px;
-                        horizontal-stretch: 1;
-                        heading: "Edit Event";
-                        submit-label: "Save";
-                        busy-label: root.is-deleting ? "Deleting..." : "Saving...";
-                        closable: true;
-                        deletable: true;
-                        // Moving the start of an existing entry leaves its end alone.
-                        end-chosen: true;
-                        event-title <=> root.event-title;
-                        event-date <=> root.event-date;
-                        viewed-date: root.event-date;
-                        start-minutes <=> root.start-minutes;
-                        end-minutes <=> root.end-minutes;
-                        event-location <=> root.event-location;
-                        hint: root.hint;
-                        is-saving: root.is-busy;
-                        error-message: root.error-message;
+                    HorizontalLayout {
+                        alignment: center;
 
-                        add-event => {
-                            root.save-requested();
-                        }
-                        delete-requested => {
-                            root.delete-requested();
-                        }
-                        close-requested => {
-                            root.close();
+                        QuickAddPanel {
+                            max-width: 400px;
+                            horizontal-stretch: 1;
+                            heading: "Edit Event";
+                            submit-label: "Save";
+                            busy-label: root.is-deleting ? "Deleting..." : "Saving...";
+                            closable: true;
+                            deletable: true;
+                            // Moving the start of an existing entry leaves its end alone.
+                            end-chosen: true;
+                            event-title <=> root.event-title;
+                            event-date <=> root.event-date;
+                            viewed-date: root.event-date;
+                            start-minutes <=> root.start-minutes;
+                            end-minutes <=> root.end-minutes;
+                            event-location <=> root.event-location;
+                            reminder-index <=> root.reminder-index;
+                            show-reminder: root.show-reminder;
+                            hint: root.hint;
+                            is-saving: root.is-busy;
+                            error-message: root.error-message;
+
+                            add-event => {
+                                root.save-requested();
+                            }
+                            delete-requested => {
+                                root.delete-requested();
+                            }
+                            close-requested => {
+                                root.close();
+                            }
                         }
                     }
                 }

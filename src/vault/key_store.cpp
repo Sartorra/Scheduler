@@ -33,6 +33,8 @@ bool KeyStore::save(const std::string& username, const SavedKeys& keys) const {
     nlohmann::json body = {
         {"username", lower_ascii(username)},
         {"seed", *seed},
+        {"no_pin", keys.no_pin},
+        {"converting", keys.converting},
     };
     if(!keys.key.empty()) {
         const std::optional<std::string> key = scheduler::crypto::protect_secret(keys.key);
@@ -67,6 +69,8 @@ std::optional<SavedKeys> KeyStore::load(const std::string& username) const {
         }
         SavedKeys keys;
         keys.seed = std::move(*seed);
+        keys.no_pin = body.value("no_pin", false);
+        keys.converting = body.value("converting", false);
         if(body.contains("key")) {
             std::optional<std::string> key = scheduler::crypto::unprotect_secret(body["key"].get<std::string>());
             if(!key) {
@@ -77,6 +81,14 @@ std::optional<SavedKeys> KeyStore::load(const std::string& username) const {
         return keys;
     } catch(const nlohmann::json::exception&) {
         return std::nullopt;
+    }
+}
+
+void KeyStore::finish_converting(const std::string& username) const {
+    auto keys = load(username);
+    if(keys && keys->converting) {
+        keys->converting = false;
+        save(username, *keys);
     }
 }
 

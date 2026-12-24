@@ -1,0 +1,221 @@
+import { Button, VerticalBox, HorizontalBox, ScrollView, Switch } from "std-widgets.slint";
+import { Theme, SettingItem } from "types.slint";
+import { BackScope } from "back-scope.slint";
+
+component SettingSwitch inherits VerticalLayout {
+    in property <string> label;
+    in property <string> detail;
+    in property <bool> value;
+
+    callback toggled(bool);
+
+    // Flipping the switch ends its binding, so later changes are copied over.
+    changed value => { toggle.checked = root.value; }
+
+    spacing: 4px;
+
+    toggle := Switch {
+        text: root.label;
+        checked: root.value;
+        toggled => { root.toggled(self.checked); }
+    }
+
+    Text {
+        text: root.detail;
+        font-size: 13px;
+        color: Theme.muted-foreground;
+        wrap: word-wrap;
+    }
+}
+
+// The whole window on narrow ones, otherwise a panel over the dimmed app.
+export component SettingsPopup inherits PopupWindow {
+    close-policy: PopupClosePolicy.no-auto-close;
+
+    in property <bool> full-screen;
+    // Phones draw their system bars over the window.
+    in property <length> top-inset;
+    in property <length> bottom-inset;
+    in property <string> username;
+    in property <bool> is-syncing;
+    in property <bool> no-pin;
+    in property <[SettingItem]> settings;
+    in-out property <bool> sync-settings;
+    in property <string> error-message;
+
+    callback sync-requested();
+    callback setting-toggled(string /* key */, bool);
+    callback sync-settings-toggled(bool);
+    callback logout-requested();
+    callback reenter-pin-requested();
+
+    // The category that is open, or empty for the list of them.
+    property <string> page;
+
+    function open-page(name: string) {
+        root.page = name;
+        scroll.viewport-y = 0px;
+        // The button that was pressed is gone, and the focus with it.
+        back-scope.focus();
+    }
+
+    back-scope := BackScope {
+        back => {
+            if (root.page == "") {
+                root.close();
+            } else {
+                root.open-page("");
+            }
+            true
+        }
+
+        Rectangle {
+            background: root.full-screen ? Theme.background : #000000.transparentize(0.45);
+
+            // Keeps clicks from reaching the app behind.
+            TouchArea { }
+
+            panel := Rectangle {
+                width: root.full-screen ? parent.width : min(480px, parent.width - 32px);
+                height: root.full-screen ? parent.height : min(content.preferred-height, parent.height - 32px);
+                background: root.full-screen ? Theme.background : Theme.card-background;
+                border-radius: root.full-screen ? 0px : 12px;
+                border-width: root.full-screen ? 0px : 1px;
+                border-color: Theme.border;
+
+                content := VerticalLayout {
+                    padding-top: root.full-screen ? root.top-inset : 0px;
+                    padding-bottom: root.full-screen ? root.bottom-inset : 0px;
+
+                    HorizontalBox {
+                        padding: 16px;
+
+                        if root.page != "": Button {
+                            text: "Back";
+                            min-height: 38px;
+                            clicked => { root.open-page(""); }
+                        }
+
+                        Text {
+                            text: root.page == "" ? "Settings" : root.page;
+                            font-size: 24px;
+                            font-weight: 700;
+                            color: Theme.foreground;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        Button {
+                            text: "Close";
+                            min-height: 38px;
+                            clicked => { root.close(); }
+                        }
+                    }
+
+                    scroll := ScrollView {
+                        vertical-stretch: 1;
+                        min-height: min(list.preferred-height, 200px);
+                        preferred-height: list.preferred-height;
+                        viewport-height: max(self.visible-height, list.preferred-height);
+
+                        list := VerticalBox {
+                            alignment: start;
+                            padding: 16px;
+                            spacing: 16px;
+
+                            // The list of categories. Rows are spaced by padding, so that
+                            // those with nothing to show take no room.
+                            if root.page == "": VerticalLayout {
+                                Button {
+                                    text: "Account";
+                                    min-height: 44px;
+                                    clicked => { root.open-page("Account"); }
+                                }
+
+                                // Settings come grouped by category, so each gets one button.
+                                for item[index] in root.settings: VerticalLayout {
+                                    if item.category != "Account" && (index == 0 || root.settings[index - 1].category != item.category): VerticalLayout {
+                                        padding-top: 16px;
+
+                                        Button {
+                                            text: item.category;
+                                            min-height: 44px;
+                                            clicked => { root.open-page(item.category); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.page == "Account": VerticalLayout {
+                                spacing: 16px;
+
+                                Text {
+                                    text: root.username != "" ? "Signed in as " + root.username : "Signed in";
+                                    font-size: 14px;
+                                    color: Theme.muted-foreground;
+                                    wrap: word-wrap;
+                                }
+
+                                Button {
+                                    text: root.is-syncing ? "Syncing..." : "Sync now";
+                                    min-height: 44px;
+                                    enabled: !root.is-syncing;
+                                    clicked => { root.sync-requested(); }
+                                }
+
+                                Button {
+                                    text: root.no-pin ? "Set a PIN" : "Re-enter PIN";
+                                    min-height: 44px;
+                                    clicked => {
+                                        root.close();
+                                        root.reenter-pin-requested();
+                                    }
+                                }
+
+                                SettingSwitch {
+                                    label: "Sync Settings";
+                                    detail: "Share the settings in the other categories with your other devices through the server.";
+                                    value: root.sync-settings;
+                                    toggled(on) => { root.sync-settings-toggled(on); }
+                                }
+
+                                Button {
+                                    text: "Log Out";
+                                    primary: true;
+                                    min-height: 44px;
+                                    clicked => {
+                                        root.logout-requested();
+                                        root.close();
+                                    }
+                                }
+                            }
+
+                            // Those the features added to the open category.
+                            if root.page != "": VerticalLayout {
+                                for item in root.settings: VerticalLayout {
+                                    if item.category == root.page: VerticalLayout {
+                                        padding-bottom: 16px;
+
+                                        SettingSwitch {
+                                            label: item.label;
+                                            detail: item.detail;
+                                            value: item.value;
+                                            toggled(on) => { root.setting-toggled(item.key, on); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.error-message != "" : Text {
+                                text: root.error-message;
+                                color: Theme.error;
+                                font-size: 13px;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

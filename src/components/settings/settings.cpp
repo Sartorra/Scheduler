@@ -1,0 +1,160 @@
+#include "settings.h"
+
+#include "components/reminder_choice.h"
+#include "features/reminder.h"
+
+#include <chrono>
+#include <memory>
+#include <string>
+#include <thread>
+#include <utility>
+
+namespace scheduler::components {
+
+SettingsController::SettingsController(slint::ComponentHandle<AppWindow> ui, scheduler::auth::AuthService& auth_service,
+    ConfirmController& confirm, scheduler::vault::KeyStore& store, scheduler::reminders::ReminderService& reminders,
+    scheduler::settings::SettingsService& settings, ScheduleController& schedule)
+    : ui_(ui), auth_service_(auth_service), confirm_(confirm), store_(store), reminders_(reminders),
+      settings_(settings), schedule_(schedule), items_(std::make_shared<slint::VectorModel<SettingItem>>()) {
+
+    ui->set_settings(items_);
+    show_settings();
+
+    ui->on_logout_requested([this]() {
+        log_out();
+    });
+    ui->on_signed_in([this]() {
+        sign_in();
+    });
+    ui->on_settings_opened([this]() {
+        show_settings();
+        sync_settings();
+    });
+    ui->on_sync_now_requested([this]() {
+        schedule_.refresh_current_day(scheduler::schedule_handler::SyncMode::Everything);
+        sync_settings();
+    });
+    ui->on_setting_toggled([this](slint::SharedString key, bool on) {
+        const std::string name(key);
+        if (settings_.set(name, on)) {
+            show_settings();
+            settings_.notify(name);
+            sync_settings();
+        }
+    });
+    ui->on_sync_settings_toggled([this](bool on) {
+        settings_.set_sync_enabled(on);
+        if (auto ui = ui_.lock()) {
+            (*ui)->set_settings_error("");
+        }
+        sync_settings();
+    });
+
+    timer_.start(slint::TimerMode::Repeated, std::chrono::minutes(15), [this]() {
+        sync_settings();
+    });
+
+    if (auth_service_.is_authenticated()) {
+        sign_in();
+    }
+}
+
+void SettingsController::show_settings() {
+    auto ui = ui_.lock();
+    if (!ui) {
+        return;
+    }
+    const auto settings = settings_.list();
+    for (std::size_t i = 0; i < settings.size(); ++i) {
+        const auto& [definition, value] = settings[i];
+        SettingItem item;
+        item.key = slint::SharedString(definition.key);
+        item.category = slint::SharedString(definition.category);
+        item.label = slint::SharedString(definition.label);
+        item.detail = slint::SharedString(definition.detail);
+        item.value = value;
+        // Rows are updated in place, so a switch holding the focus isn't replaced.
+        if (i < items_->row_count()) {
+            items_->set_row_data(i, item);
+        } else {
+            items_->push_back(item);
+        }
+    }
+    (*ui)->set_sync_settings(settings_.sync_enabled());
+}
+
+void SettingsController::notify(const std::vector<std::string>& keys) {
+    for (const auto& key : keys) {
+        settings_.notify(key);
+    }
+}
+
+void SettingsController::sign_in() {
+    if (!auth_service_.is_authenticated()) {
+        return;
+    }
+    const auto changed = settings_.use_account(auth_service_.current_session().username);
+    show_settings();
+    notify(changed);
+    sync_settings();
+}
+
+void SettingsController::sync_settings() {
+    std::thread([this]() {
+        const auto result = settings_.sync();
+
+        slint::invoke_from_event_loop([this, result]() {
+            auto ui = ui_.lock();
+            if (!ui || !(*ui)->get_is_authenticated()) {
+                return;
+            }
+            (*ui)->set_settings_error(slint::SharedString(result.error));
+            show_settings();
+            notify(result.changed);
+        });
+    }).detach();
+}
+
+void SettingsController::log_out() {
+    auth_service_.logout();
+    const auto changed = settings_.reset();
+    store_.forget();
+    reminders_.clear();
+    confirm_.dismiss();
+
+    if (auto ui = ui_.lock()) {
+        (*ui)->set_is_authenticated(false);
+        (*ui)->set_current_username("");
+        (*ui)->set_schedule_items(std::make_shared<slint::VectorModel<ScheduleItem>>());
+        (*ui)->set_draft_title("");
+        (*ui)->set_draft_date({});
+        (*ui)->set_draft_start(-1);
+        (*ui)->set_draft_end(-1);
+        (*ui)->set_draft_end_chosen(false);
+        (*ui)->set_draft_location("");
+        (*ui)->set_draft_max_pushbacks("");
+        (*ui)->set_draft_reminder(reminder_index(scheduler::features::Reminder{}.minutes));
+        (*ui)->set_is_pushing(false);
+        (*ui)->set_push_error("");
+        (*ui)->set_add_error("");
+        (*ui)->set_is_saving(false);
+        (*ui)->invoke_close_entry();
+        (*ui)->invoke_close_pin();
+        (*ui)->set_pin("");
+        (*ui)->set_pin_confirmation("");
+        (*ui)->set_no_pin(false);
+        (*ui)->set_edit_title("");
+        (*ui)->set_edit_date({});
+        (*ui)->set_edit_start(-1);
+        (*ui)->set_edit_end(-1);
+        (*ui)->set_edit_location("");
+        (*ui)->set_edit_hint("");
+        (*ui)->set_edit_error("");
+        (*ui)->set_is_entry_busy(false);
+        (*ui)->set_settings_error("");
+    }
+    show_settings();
+    notify(changed);
+}
+
+}

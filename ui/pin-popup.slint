@@ -1,5 +1,6 @@
 import { Button, LineEdit, VerticalBox, HorizontalBox, ScrollView, CheckBox } from "std-widgets.slint";
 import { Theme } from "types.slint";
+import { BackScope } from "back-scope.slint";
 
 component PinField inherits VerticalBox {
     in property <string> label;
@@ -36,99 +37,172 @@ export component PinPopup inherits PopupWindow {
     in property <string> error-message;
     in-out property <string> pin;
     in-out property <bool> remember: true;
+    // Choosing a first PIN, which is asked twice.
+    in property <bool> setting;
+    in-out property <string> confirmation;
+    // Showing the warning about going without one.
+    in-out property <bool> warning;
 
+    callback skip-confirmed();
     callback submitted();
     callback cancel-requested();
     callback sign-out-requested();
 
-    // Backdrop hiding the main window behind the popup
-    Rectangle {
-        background: #000000.transparentize(0.2);
+    BackScope {
+        back => {
+            if (root.warning) {
+                root.warning = false;
+                return true;
+            }
+            if (root.can-cancel && !root.is-loading) {
+                root.cancel-requested();
+                return true;
+            }
+            // Signing in: Back leaves the app rather than signing out.
+            false
+        }
 
-        ScrollView {
-            width: 100%;
-            height: 100%;
+        // Backdrop hiding the main window behind the popup
+        Rectangle {
+            background: #000000.transparentize(0.2);
 
-            VerticalBox {
-                alignment: center;
-                padding: 20px;
+            ScrollView {
+                width: 100%;
+                height: 100%;
 
-                HorizontalBox {
+                VerticalBox {
                     alignment: center;
+                    padding: 20px;
 
-                    Rectangle {
-                        max-width: 400px;
-                        horizontal-stretch: 1;
-                        background: Theme.card-background;
-                        border-radius: 12px;
-                        border-width: 1px;
-                        border-color: Theme.border;
+                    HorizontalBox {
+                        alignment: center;
 
-                        VerticalBox {
-                            padding: 28px;
-                            spacing: 16px;
+                        Rectangle {
+                            max-width: 400px;
+                            horizontal-stretch: 1;
+                            background: Theme.card-background;
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: Theme.border;
 
-                            Text {
-                                text: "Enter your PIN";
-                                font-size: 22px;
-                                font-weight: 700;
-                                color: Theme.foreground;
-                                horizontal-alignment: center;
-                            }
+                            if root.warning : VerticalBox {
+                                padding: 28px;
+                                spacing: 16px;
 
-                            Text {
-                                text: "This PIN encrypts your schedule. If you lose it or enter it wrong, your events will look garbled.";
-                                font-size: 13px;
-                                color: Theme.foreground;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
+                                Text {
+                                    text: "Continue without a PIN?";
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    color: Theme.foreground;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
 
-                            if root.error-message != "" : Text {
-                                text: root.error-message;
-                                color: Theme.error;
-                                font-size: 13px;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
-
-                            PinField {
-                                label: "PIN (at least 6 digits)";
-                                text <=> root.pin;
-                                enabled: !root.is-loading;
-                                accepted => { root.submitted(); }
-                            }
-
-                            if root.can-remember : CheckBox {
-                                text: "Remember on this device";
-                                checked <=> root.remember;
-                                enabled: !root.is-loading;
-                            }
-
-                            HorizontalBox {
-                                padding: 0px;
-                                spacing: 10px;
-
-                                Button {
-                                    text: root.can-cancel ? "Cancel" : "Sign out";
-                                    min-height: 44px;
-                                    enabled: !root.is-loading;
-                                    clicked => {
-                                        if (root.can-cancel) {
-                                            root.cancel-requested();
-                                        } else {
-                                            root.sign-out-requested();
-                                        }
-                                    }
+                                Text {
+                                    text: "Without a PIN, only your password protects your events. Anyone who works out your password can read them.";
+                                    font-size: 14px;
+                                    color: Theme.foreground;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
                                 }
 
                                 Button {
-                                    text: root.is-loading ? "Please wait..." : "Continue";
+                                    text: "Go back";
                                     primary: true;
                                     min-height: 44px;
-                                    horizontal-stretch: 1;
+                                    clicked => { root.warning = false; }
+                                }
+
+                                Button {
+                                    text: "Use no PIN";
+                                    min-height: 44px;
+                                    clicked => { root.skip-confirmed(); }
+                                }
+                            }
+
+                            if !root.warning : VerticalBox {
+                                padding: 28px;
+                                spacing: 16px;
+
+                                Text {
+                                    text: root.setting ? "Set a PIN" : "Enter your PIN";
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    color: Theme.foreground;
+                                    horizontal-alignment: center;
+                                }
+
+                                Text {
+                                    text: root.setting
+                                        ? "Your events will be encrypted with this PIN. If you lose it, they cannot be recovered."
+                                        : "This PIN encrypts your schedule. If you lose it or enter it wrong, your events will look garbled.";
+                                    font-size: 13px;
+                                    color: Theme.foreground;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                if root.error-message != "" : Text {
+                                    text: root.error-message;
+                                    color: Theme.error;
+                                    font-size: 13px;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                PinField {
+                                    label: "PIN (at least 6 digits)";
+                                    text <=> root.pin;
                                     enabled: !root.is-loading;
-                                    clicked => { root.submitted(); }
+                                    accepted => { root.submitted(); }
+                                }
+
+                                if root.setting : PinField {
+                                    label: "The same PIN again";
+                                    text <=> root.confirmation;
+                                    enabled: !root.is-loading;
+                                    accepted => { root.submitted(); }
+                                }
+
+                                if root.can-remember : CheckBox {
+                                    text: "Remember on this device";
+                                    checked <=> root.remember;
+                                    enabled: !root.is-loading;
+                                }
+
+                                HorizontalBox {
+                                    padding: 0px;
+                                    spacing: 10px;
+
+                                    Button {
+                                        text: root.can-cancel ? "Cancel" : "Sign out";
+                                        min-height: 44px;
+                                        enabled: !root.is-loading;
+                                        clicked => {
+                                            if (root.can-cancel) {
+                                                root.cancel-requested();
+                                            } else {
+                                                root.sign-out-requested();
+                                            }
+                                        }
+                                    }
+
+                                    Button {
+                                        text: root.is-loading ? "Please wait..." : "Continue";
+                                        primary: true;
+                                        min-height: 44px;
+                                        horizontal-stretch: 1;
+                                        enabled: !root.is-loading;
+                                        clicked => { root.submitted(); }
+                                    }
+                                }
+
+                                // Offered when signing in, not when changing what is in use.
+                                if !root.can-cancel : Button {
+                                    text: "Continue without a PIN";
+                                    min-height: 44px;
+                                    enabled: !root.is-loading;
+                                    clicked => { root.warning = true; }
                                 }
                             }
                         }

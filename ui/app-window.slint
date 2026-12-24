@@ -1,14 +1,15 @@
 import { Button, VerticalBox, Palette } from "std-widgets.slint";
 
 import { Button, VerticalBox, HorizontalBox, ListView, Date, DatePickerPopup } from "std-widgets.slint";
-import { Theme, ScheduleItem, CalendarDay } from "types.slint";
+import { Theme, ScheduleItem, CalendarDay, SettingItem } from "types.slint";
 import { CalendarPopup } from "calendar-popup.slint";
 import { ScheduleCard } from "schedule-card.slint";
 import { QuickAddPanel } from "quick-add.slint";
 import { QuickAddPopup } from "quick-add-popup.slint";
 import { LoginPopup } from "login-popup.slint";
 import { PinPopup } from "pin-popup.slint";
-import { AccountPopup } from "account-popup.slint";
+import { SettingsPopup } from "settings.slint";
+import { BackScope } from "back-scope.slint";
 import { ConfirmPopup } from "confirm-popup.slint";
 import { EntryPopup } from "entry-popup.slint";
 
@@ -65,6 +66,13 @@ export component AppWindow inherits Window {
 
     in-out property <bool> is-authenticated: false;
     in-out property <string> current-username: "";
+    // See SettingsPopup.
+    in-out property <[SettingItem]> settings;
+    in-out property <bool> sync-settings;
+    in-out property <string> settings-error;
+    // Whether each feature's setting is on.
+    in property <bool> show-reminders: true;
+    in property <bool> show-push-back: true;
     in-out property <string> current-date-label: "Today";
     in-out property <bool> viewed-is-today: true;
     // The month the calendar shows. See CalendarPopup.
@@ -90,6 +98,8 @@ export component AppWindow inherits Window {
     in-out property <bool> draft-end-chosen: false;
     in-out property <string> draft-location: "";
     in-out property <string> draft-max-pushbacks: "";
+    // See QuickAddPanel.reminder-index.
+    in-out property <int> draft-reminder: 2;
     in-out property <bool> is-saving: false;
     in-out property <string> add-error: "";
 
@@ -99,6 +109,7 @@ export component AppWindow inherits Window {
     in-out property <int> edit-start: -1;
     in-out property <int> edit-end: -1;
     in-out property <string> edit-location: "";
+    in-out property <int> edit-reminder: 2;
     in-out property <string> edit-hint: "";
     in-out property <string> edit-error: "";
     in-out property <bool> is-entry-busy: false;
@@ -119,10 +130,20 @@ export component AppWindow inherits Window {
     in-out property <string> pin-error;
     in-out property <string> pin;
     in-out property <bool> pin-remember: true;
+    in-out property <string> pin-confirmation;
+    in-out property <bool> pin-setting;
+    in-out property <bool> pin-warning;
+    // Signed in with a key made without a PIN.
+    in-out property <bool> no-pin;
 
     callback login-requested(string /* username */, string /* password */, bool /* remember */);
     callback register-requested(string /* username */, string /* password */, bool /* remember */);
     callback logout-requested();
+    callback signed-in();
+    callback settings-opened();
+    callback sync-now-requested();
+    callback setting-toggled(string /* key */, bool);
+    callback sync-settings-toggled(bool);
     callback refresh-schedule();
     callback prev-day();
     callback next-day();
@@ -144,6 +165,14 @@ export component AppWindow inherits Window {
     callback pin-submitted();
     callback pin-cancelled();
     callback reenter-pin-requested();
+    callback pin-skipped();
+    callback pin-needed();
+
+    changed is-authenticated => {
+        if (root.is-authenticated) {
+            root.signed-in();
+        }
+    }
 
     function open-calendar() {
         root.calendar-opened();
@@ -235,16 +264,37 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                     }
 
-                    Button {
-                        text: root.is-authenticated ? "Account" : "Sign In";
-                        primary: !root.is-authenticated;
+                    if !root.is-authenticated : Button {
+                        text: "Sign In";
+                        primary: true;
                         min-height: 38px;
-                        clicked => {
-                            if (root.is-authenticated) {
-                                account-popup.show();
-                            } else {
-                                login-popup.show();
+                        clicked => { login-popup.show(); }
+                    }
+
+                    // The icon sits on the button, as the Material style's padding would squeeze it out.
+                    if root.is-authenticated : Rectangle {
+                        width: 44px;
+                        min-height: 38px;
+
+                        Button {
+                            width: 100%;
+                            height: 100%;
+                            accessible-label: "Settings";
+                            clicked => {
+                                root.settings-opened();
+                                settings-popup.show();
                             }
+                        }
+
+                        // A cog wheel.
+                        Path {
+                            width: 22px;
+                            height: 22px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            fill-rule: evenodd;
+                            fill: Theme.foreground;
+                            commands: "M19.32 9.97 L22.35 10.22 L22.35 13.78 L19.32 14.03 L18.61 15.75 L20.57 18.06 L18.06 20.57 L15.75 18.61 L14.03 19.32 L13.78 22.35 L10.22 22.35 L9.97 19.32 L8.25 18.61 L5.94 20.57 L3.43 18.06 L5.39 15.75 L4.68 14.03 L1.65 13.78 L1.65 10.22 L4.68 9.97 L5.39 8.25 L3.43 5.94 L5.94 3.43 L8.25 5.39 L9.97 4.68 L10.22 1.65 L13.78 1.65 L14.03 4.68 L15.75 5.39 L18.06 3.43 L20.57 5.94 L18.61 8.25 Z M15.4 12 A3.4 3.4 0 1 0 8.6 12 A3.4 3.4 0 1 0 15.4 12 Z";
                         }
                     }
                 }
@@ -293,6 +343,7 @@ export component AppWindow inherits Window {
                                 root.entry-open-requested(item.id);
                             }
                             toggle-completed => { root.toggle-item-completed(idx, item.id); }
+                            show-push-back: root.show-push-back;
                             push-busy: root.is-pushing;
                             push-next-day => { root.push-next-day-requested(item.id); }
                             push-pick-date => { root.push-date-requested(item.id); }
@@ -318,8 +369,10 @@ export component AppWindow inherits Window {
                 end-minutes <=> root.draft-end;
                 end-chosen <=> root.draft-end-chosen;
                 event-location <=> root.draft-location;
-                show-max-pushbacks: true;
+                show-max-pushbacks: root.show-push-back;
+                show-reminder: root.show-reminders;
                 event-max-pushbacks <=> root.draft-max-pushbacks;
+                reminder-index <=> root.draft-reminder;
                 is-saving: root.is-saving;
                 error-message: root.add-error;
                 add-event(title, start, end, location) => {
@@ -343,6 +396,9 @@ export component AppWindow inherits Window {
         end-chosen <=> root.draft-end-chosen;
         event-location <=> root.draft-location;
         event-max-pushbacks <=> root.draft-max-pushbacks;
+        reminder-index <=> root.draft-reminder;
+        show-reminder: root.show-reminders;
+        show-max-pushbacks: root.show-push-back;
         is-saving: root.is-saving;
         error-message: root.add-error;
 
@@ -402,6 +458,13 @@ export component AppWindow inherits Window {
         error-message: root.pin-error;
         pin <=> root.pin;
         remember <=> root.pin-remember;
+        confirmation <=> root.pin-confirmation;
+        setting: root.pin-setting;
+        warning <=> root.pin-warning;
+
+        skip-confirmed => {
+            root.pin-skipped();
+        }
 
         submitted => {
             root.pin-submitted();
@@ -416,16 +479,31 @@ export component AppWindow inherits Window {
         }
     }
 
-    account-popup := AccountPopup {
+    settings-popup := SettingsPopup {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
+        full-screen: root.width <= 700px;
+        top-inset: root.safe-area-insets.top;
+        bottom-inset: root.safe-area-insets.bottom;
         username: root.current-username;
         is-syncing: root.is-syncing;
+        no-pin: root.no-pin;
+        settings: root.settings;
+        sync-settings <=> root.sync-settings;
+        error-message: root.settings-error;
 
         sync-requested => {
-            root.refresh-schedule();
+            root.sync-now-requested();
+        }
+
+        setting-toggled(key, on) => {
+            root.setting-toggled(key, on);
+        }
+
+        sync-settings-toggled(on) => {
+            root.sync-settings-toggled(on);
         }
 
         logout-requested => {
@@ -445,6 +523,15 @@ export component AppWindow inherits Window {
         accepted(date) => {
             root.push-date-selected(root.push-id, date);
         }
+
+        BackScope {
+            width: 0px;
+            height: 0px;
+            back => {
+                push-picker.close();
+                true
+            }
+        }
     }
 
     entry-popup := EntryPopup {
@@ -457,6 +544,8 @@ export component AppWindow inherits Window {
         start-minutes <=> root.edit-start;
         end-minutes <=> root.edit-end;
         event-location <=> root.edit-location;
+        reminder-index <=> root.edit-reminder;
+        show-reminder: root.show-reminders;
         hint: root.edit-hint;
         error-message: root.edit-error;
         is-busy: root.is-entry-busy;

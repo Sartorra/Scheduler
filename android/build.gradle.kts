@@ -3,12 +3,12 @@ plugins {
 }
 
 android {
-    namespace = "com.example.myapplication"
+    namespace = "ca.sartorra.scheduler"
     compileSdk = 35
     ndkVersion = "30.0.14904198"
 
     defaultConfig {
-        applicationId = "com.example.myapplication"
+        applicationId = "ca.sartorra.scheduler"
         // API 26 is the minimum supported by the Slint Android backend.
         minSdk = 26
         targetSdk = 35

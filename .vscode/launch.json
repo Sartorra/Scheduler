@@ -5,7 +5,7 @@
             "type": "lldb",
             "request": "launch",
             "name": "Windows: Debug",
-            "program": "${workspaceFolder}/build/Debug/my_application.exe",
+            "program": "${workspaceFolder}/build/Debug/scheduler.exe",
             "args": [],
             "cwd": "${workspaceFolder}"
         },
