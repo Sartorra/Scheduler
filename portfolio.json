@@ -1,0 +1,5 @@
+{
+  "title": "Scheduler",
+  "description": "A scheduling app for Windows and Android, written in C++ with Slint, that encrypts event text on your device before syncing it through a server.",
+  "type": "windows"
+}
