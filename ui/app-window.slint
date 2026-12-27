@@ -235,10 +235,15 @@ export component AppWindow inherits Window {
         // Top App Bar
         Rectangle {
             background: Theme.card-background;
-            border-width: 1px;
-            border-color: Theme.border;
             // Phones draw the status bar over the top of the window.
             height: 60px + root.safe-area-insets.top;
+
+            // Only a divider below: a border would also outline the screen's edges.
+            Rectangle {
+                y: parent.height - self.height;
+                height: 1px;
+                background: Theme.border;
+            }
 
             VerticalLayout {
                 padding-top: root.safe-area-insets.top;
