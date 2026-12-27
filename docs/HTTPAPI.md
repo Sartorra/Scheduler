@@ -9,8 +9,9 @@ The `curl` examples use `http://127.0.0.1:8080`, the server's default address. I
 | `GET` | [`/health`](#get-health) | No (optional) | Check the server is up and whether a token is valid |
 | `POST` | [`/register`](#post-register) | No | Create an account |
 | `POST` | [`/login`](#post-login) | No | Get a token |
+| `POST` | [`/logout`](#post-logout) | Yes | End the token's session |
 | `POST` | [`/create_schedule`](#post-create_schedule) | Yes | Create a schedule entry |
-| `POST` | [`/get_schedule`](#post-get_schedule) | Yes | List your schedule entries |
+| `POST` | [`/get_schedule`](#post-get_schedule) | Yes | List your schedule entries, a page at a time |
 | `POST` | [`/check_schedule`](#post-check_schedule) | Yes | Check whether your copy of the schedule is current |
 | `POST` | [`/check_schedule_version`](#post-check_schedule_version) | Yes | Check whether your copy of one entry is current |
 | `POST` | [`/change_schedule`](#post-change_schedule) | Yes | Replace a schedule entry |
@@ -34,7 +35,7 @@ The `curl` examples use `http://127.0.0.1:8080`, the server's default address. I
 2. Get a token with `POST /login`.
 3. Send it on protected requests as `Authorization: Bearer <token>`.
 
-A token lasts 7 days. There is no refresh or logout route, so log in again after it expires, and log out by discarding the token. Each login creates a new token and leaves earlier ones valid.
+A token lasts 7 days. There is no refresh route, so log in again after it expires. To log out, call [`POST /logout`](#post-logout), then discard the token. Each login creates a new token and leaves earlier ones valid.
 
 ## Endpoints
 
@@ -68,7 +69,7 @@ Creates an account. It does not log the user in; call `/login` next.
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `username` | string | Yes | Not empty. Letter case is ignored for ASCII letters, so `Alice` and `alice` are the same account. |
-| `password` | string | Yes | Not empty. Limit it to 72 bytes in the frontend (see below). |
+| `password` | string | Yes | Not empty, at most 72 bytes (see below). There is no minimum length. |
 
 ```bash
 curl -X POST http://127.0.0.1:8080/register \
@@ -87,13 +88,14 @@ curl -X POST http://127.0.0.1:8080/register \
 | 400 | `MISSING_USERNAME` | `username` is absent or not a string. Also returned when the body is missing, not an object, or sent with the wrong `Content-Type`. |
 | 400 | `MISSING_PASSWORD` | `password` is absent or not a string |
 | 400 | `username and password must not be empty` | Either is `""` |
+| 400 | `password must be at most 72 bytes` | The password is too long |
 | 409 | `username already exists` | The name is taken |
 | 500 | `database error` | The username lookup failed |
 | 500 | `failed to create user` | The insert failed. This can also happen if two requests register the same name at once. |
 
-Error bodies from this route contain only `error`, with no `status`.
+Error bodies from this route contain only `error`, with no `status`, except `password must be at most 72 bytes`, which has both.
 
-**Password length:** this route accepts passwords over 72 bytes, but `/login` rejects them. Such a user cannot log in with the password they typed. Count bytes, not characters: non-ASCII characters take more than one.
+**Password length:** the limit is in bytes, not characters: non-ASCII characters take more than one.
 
 ### POST /login
 
@@ -127,6 +129,27 @@ curl -X POST http://127.0.0.1:8080/login \
 | 500 | `Database unavailable`, `Database error` or `Failed to create session` | Server fault |
 
 Error bodies also contain `"status": "error"`.
+
+### POST /logout
+
+Deletes the session of the token sent, so that token stops working. **Requires a token.** No body is needed.
+
+```bash
+curl -X POST http://127.0.0.1:8080/logout -H "Authorization: Bearer $TOKEN"
+```
+
+**200**:
+
+```json
+{ "status": "ok" }
+```
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 401 | `Authentication required` | The token is missing, wrong, expired or already logged out |
+| 500 | `Database error` | Server fault |
+
+Error bodies also contain `"status": "error"`. The user's other tokens stay valid; there is no route to end them all. Unlike other routes, this one also works for an inactive account.
 
 ### POST /create_schedule
 
@@ -167,6 +190,7 @@ curl -X POST http://127.0.0.1:8080/create_schedule \
 | 400 | `description must be a string` | |
 | 400 | `misc_data must be a string` | |
 | 400 | `end_epoch must not be before start_epoch` | |
+| 409 | `Schedule entry limit reached` | You already have 1000 entries. Delete one first. |
 | 500 | `Database error` | Server fault |
 
 Error bodies also contain `"status": "error"`.
@@ -175,14 +199,16 @@ Sending the same request twice creates two entries, so guard against double subm
 
 ### POST /get_schedule
 
-Lists the logged-in user's schedule entries, optionally limited to a time window. **Requires a token.**
+Lists the logged-in user's schedule entries, a page at a time, optionally limited to a time window. **Requires a token.**
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `start_epoch` | integer | No | Unix seconds. Start of the window; leave out for no start limit. |
 | `end_epoch` | integer | No | Unix seconds. End of the window, not before `start_epoch`; leave out for no end limit. |
+| `limit` | integer | No | The most entries in one page, 1 to 500. Default 100. |
+| `after_id` | string | No | The `next_after_id` of the previous page. Leave out for the first page. |
 
-A body is required: send `{}` to get the whole schedule. Leave out a limit rather than sending `null`. Unknown fields are ignored.
+A body is required: send `{}` to get the first page of the whole schedule. Leave out a limit rather than sending `null`. Unknown fields are ignored.
 
 An entry is returned if it overlaps the window, limits included, so one already in progress at `start_epoch` is included.
 
@@ -192,6 +218,47 @@ curl -X POST http://127.0.0.1:8080/get_schedule \
   -H "Authorization: Bearer $TOKEN" \
   -d '{"start_epoch":1798000000,"end_epoch":1798086400}'
 ```
+
+#### Requesting every entry
+
+One response holds at most `limit` entries. If more follow, `next_after_id` is a string; send it back as `after_id`, with the same time window, to get the next page. When it is `null`, you have everything.
+
+First page, then the next one, for a response that ended with `"next_after_id": "57"`:
+
+```bash
+curl -X POST http://127.0.0.1:8080/get_schedule \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"limit":50}'
+
+curl -X POST http://127.0.0.1:8080/get_schedule \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"limit":50,"after_id":"57"}'
+```
+
+To fetch them all in JavaScript:
+
+```js
+async function fetchSchedule(token, window = {}) {
+  const entries = [];
+  let after_id;
+  do {
+    const res = await fetch("/get_schedule", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...window, after_id }), // an undefined after_id is left out
+    });
+    if (!res.ok) throw new Error(`get_schedule failed: ${res.status}`);
+    const page = await res.json();
+    entries.push(...page.entries);
+    after_id = page.next_after_id;
+  } while (after_id !== null);
+  return entries;
+}
+```
+
+Each page is read separately, so the schedule can change while you fetch. Deleting entries doesn't cause others to be skipped, but an entry already received may be changed or deleted before you finish. [`/check_schedule`](#post-check_schedule) detects that.
 
 **200**:
 
@@ -208,11 +275,12 @@ curl -X POST http://127.0.0.1:8080/get_schedule \
       "misc_data": "",
       "version": 1
     }
-  ]
+  ],
+  "next_after_id": null
 }
 ```
 
-Entries are in creation order (by id), **not** by start time. `entries` is `[]` when nothing matches. There is no pagination.
+Entries are in creation order (by id), **not** by start time. `entries` is `[]` when nothing matches.
 
 | Status | `error` | When |
 | --- | --- | --- |
@@ -221,6 +289,8 @@ Entries are in creation order (by id), **not** by start time. `entries` is `[]` 
 | 400 | `start_epoch must be an integer` | |
 | 400 | `end_epoch must be an integer` | |
 | 400 | `end_epoch must not be before start_epoch` | |
+| 400 | `limit must be an integer from 1 to 500` | |
+| 400 | `after_id must be a schedule_id string` | Also when `null` or a number |
 | 500 | `Database error` | Server fault |
 
 Error bodies also contain `"status": "error"`.
@@ -248,12 +318,12 @@ curl -X POST http://127.0.0.1:8080/check_schedule \
 { "status": "ok", "up_to_date": false, "sha256": "<64 lowercase hex characters>" }
 ```
 
-`sha256` is the server's hash for the requested window. A mismatch is not an error.
+`sha256` is the server's hash for every entry in the requested window, not for one page. A mismatch is not an error.
 
 To sync:
 
 1. Send the stored hash for a window. With none stored, send 64 zeros.
-2. If `up_to_date` is `false`, call `/get_schedule` with the **same window**.
+2. If `up_to_date` is `false`, call `/get_schedule` with the **same window**, and [fetch every page](#requesting-every-entry).
 3. Store the entries together with the `sha256` from step 1's response.
 
 A hash belongs to one window, so store it with that window. If the schedule changes between steps 1 and 2, the next check reports a mismatch and the client syncs again.
@@ -456,9 +526,11 @@ Error bodies also contain `"status": "error"`.
 | Result | Body | When |
 | --- | --- | --- |
 | 404 | `{"error":"not found","path":"/..."}` | Unknown path or wrong method |
-| 400 | `{"status":"error","error":"Malformed HTTP request"}` | The request could not be read, for example the body is shorter than `Content-Length` and the read timed out |
+| 400 | `{"status":"error","error":"Malformed HTTP request"}` | The request could not be read: `Content-Length` is not a number or too large to hold, the path is not valid UTF-8, the sender paused for 5 seconds, or the whole request took over 10 seconds |
+| 400 | `{"status":"error","error":"Invalid JSON body"}` | The body is sent as `application/json` but is not valid JSON or valid UTF-8 |
 | 413 | `{"status":"error","error":"Payload too large"}` | The request is over 8192 bytes |
-| **No response** | none | The server hit an unexpected error, such as a body that is not valid JSON or a non-numeric `Content-Length` |
+| 503 | `{"status":"error","error":"Server is busy"}` | Too many connections are open; retry later |
+| **No response** | none | The server hit an unexpected internal error, or could not start a thread for the connection |
 
 When there is no response, `fetch` rejects with a network error (behind the proxy, expect a 502). Handle that case as well as error statuses.
 

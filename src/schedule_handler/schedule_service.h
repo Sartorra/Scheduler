@@ -149,6 +149,7 @@ class ScheduleService {
         DeleteScheduleResult delete_entry(const std::string& schedule_id, std::int64_t version) const;
 
         /// Fetches the logged-in user's entries, optionally limited to a time window.
+        /// Requests every page, and fails if any of them does.
         /// @param start_epoch Unix seconds; start of the window, unbounded if absent.
         /// @param end_epoch Unix seconds; end of the window, unbounded if absent. Must not be before start_epoch.
         /// @return The matching entries (unordered guarantee beyond server's creation order), or an error.

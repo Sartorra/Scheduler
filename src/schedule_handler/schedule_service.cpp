@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <system_error>
 #include <utility>
 
@@ -19,6 +20,9 @@ constexpr std::int64_t kLeafSeconds = 7 * 24 * 60 * 60;
 
 // The server takes 8192 bytes per request, headers included.
 constexpr std::size_t kMaxBodyBytes = 7680;
+
+// The most entries /get_schedule returns in one page.
+constexpr int kPageLimit = 500;
 
 
 std::int64_t to_epoch(std::chrono::year_month_day date) {
@@ -480,7 +484,7 @@ GetScheduleResult ScheduleService::fetch_entries(
         return result;
     }
 
-    nlohmann::json request_body = nlohmann::json::object();
+    nlohmann::json request_body = {{"limit", kPageLimit}};
     if(start_epoch) {
         request_body["start_epoch"] = *start_epoch;
     }
@@ -491,27 +495,47 @@ GetScheduleResult ScheduleService::fetch_entries(
     net::HttpsOptions options;
     options.bearer_token = session.token;
 
-    const net::HttpsResponse response = http_.post_json(build_url("/get_schedule"), request_body.dump(), options);
+    // Nothing is returned until every page has arrived: callers take a
+    // successful result to be the whole window.
+    std::vector<ScheduleEntry> entries;
+    while(true) {
+        const net::HttpsResponse response = http_.post_json(build_url("/get_schedule"), request_body.dump(), options);
 
-    if(!response.error.empty()) {
-        result.error = make_network_error(response.error);
-        return result;
-    }
-
-    nlohmann::json body;
-    const bool parsed = try_parse_json(response.body, body);
-
-    if(response.status_code == 200) {
-        if(!parsed || !body.contains("entries") || !parse_schedule_entries(body["entries"], result.entries)) {
-            result.error = make_parse_error();
+        if(!response.error.empty()) {
+            result.error = make_network_error(response.error);
             return result;
         }
 
-        result.success = true;
-        return result;
+        nlohmann::json body;
+        const bool parsed = try_parse_json(response.body, body);
+
+        if(response.status_code != 200) {
+            result.error = make_http_error(response.status_code, parsed ? &body : nullptr);
+            return result;
+        }
+
+        std::vector<ScheduleEntry> page;
+        if(!parsed || !body.contains("entries") || !parse_schedule_entries(body["entries"], page)) {
+            result.error = make_parse_error();
+            return result;
+        }
+        std::move(page.begin(), page.end(), std::back_inserter(entries));
+
+        // A server without pagination sends everything and no cursor.
+        if(!body.contains("next_after_id") || body["next_after_id"].is_null()) {
+            break;
+        }
+        const nlohmann::json& next = body["next_after_id"];
+        // A cursor that doesn't move would loop forever.
+        if(!next.is_string() || (request_body.contains("after_id") && request_body["after_id"] == next)) {
+            result.error = make_parse_error();
+            return result;
+        }
+        request_body["after_id"] = next;
     }
 
-    result.error = make_http_error(response.status_code, parsed ? &body : nullptr);
+    result.entries = std::move(entries);
+    result.success = true;
     return result;
 }
 
