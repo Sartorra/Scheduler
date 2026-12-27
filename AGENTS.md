@@ -98,6 +98,11 @@ Forward the port first, and again after the emulator restarts or the device reco
 adb reverse tcp:8080 tcp:8080
 ```
 
+## Testing
+
+When the user asks you to test something, test it on both Windows and Android.
+If one of them cannot be tested, say which and why.
+
 ## Live Preview
 
 While you work on the UI, build and run the application with live preview.
