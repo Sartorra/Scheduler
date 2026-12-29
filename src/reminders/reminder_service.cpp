@@ -2,6 +2,7 @@
 
 #include "components/schedule/auto_sync.h"
 #include "components/schedule/local_time.h"
+#include "features/entry_time.h"
 #include "features/reminder.h"
 
 #include <algorithm>
@@ -19,10 +20,10 @@ constexpr std::int64_t kHorizonSeconds = 30 * kDaySeconds;
 constexpr std::size_t kMaxReminders = 200;
 constexpr auto kRefreshInterval = std::chrono::minutes(15);
 
-std::string starts_text(std::int64_t start_epoch) {
+std::string starts_text(std::int64_t start_epoch, bool all_day) {
     const std::tm tm = scheduler::components::to_local_tm(static_cast<std::time_t>(start_epoch));
     char buffer[64];
-    std::strftime(buffer, sizeof(buffer), "Starts %b %d at %I:%M %p", &tm);
+    std::strftime(buffer, sizeof(buffer), all_day ? "All day on %b %d" : "Starts %b %d at %I:%M %p", &tm);
     return buffer;
 }
 
@@ -37,12 +38,14 @@ std::vector<Notification> plan_reminders(
         if (reminder.minutes < 0) {
             continue;
         }
-        const std::int64_t fire_at = entry.start_epoch - std::int64_t{reminder.minutes} * 60;
+        // An all-day event starts at this device's midnight.
+        const std::int64_t start = scheduler::features::local_span(entry).start;
+        const std::int64_t fire_at = start - std::int64_t{reminder.minutes} * 60;
         if (fire_at <= now || fire_at > now + kHorizonSeconds) {
             continue;
         }
         planned.push_back({entry.schedule_id, fire_at,
-            entry.unreadable ? std::string("Upcoming event") : entry.title, starts_text(entry.start_epoch)});
+            entry.unreadable ? std::string("Upcoming event") : entry.title, starts_text(start, scheduler::features::time_info(entry).all_day)});
     }
     std::sort(planned.begin(), planned.end(), [](const Notification& a, const Notification& b) {
         return a.fire_at < b.fire_at;

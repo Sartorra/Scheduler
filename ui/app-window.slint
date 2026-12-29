@@ -1,10 +1,10 @@
 import { Button, VerticalBox, Palette } from "std-widgets.slint";
 
 import { Button, VerticalBox, HorizontalBox, ListView, Date, DatePickerPopup } from "std-widgets.slint";
-import { Theme, ScheduleItem, CalendarDay, SettingItem } from "types.slint";
+import { Theme, ScheduleItem, CalendarDay, SettingItem, FeatureField, TimeZones } from "types.slint";
 import { CalendarPopup } from "calendar-popup.slint";
 import { ScheduleCard } from "schedule-card.slint";
-import { QuickAddPanel } from "quick-add.slint";
+import { EntryForm } from "entry-form.slint";
 import { QuickAddPopup } from "quick-add-popup.slint";
 import { LoginPopup } from "login-popup.slint";
 import { PinPopup } from "pin-popup.slint";
@@ -15,7 +15,7 @@ import { EntryPopup } from "entry-popup.slint";
 
 
 // C++ sets the system colors on it.
-export { Theme }
+export { Theme, TimeZones }
 
 // The day arrows, the date (which opens the calendar) and the Today button.
 component DateNav inherits HorizontalLayout {
@@ -70,8 +70,7 @@ export component AppWindow inherits Window {
     in-out property <[SettingItem]> settings;
     in-out property <bool> sync-settings;
     in-out property <string> settings-error;
-    // Whether each feature's setting is on.
-    in property <bool> show-reminders: true;
+    // Whether the feature's setting is on.
     in property <bool> show-push-back: true;
     in-out property <string> current-date-label: "Today";
     in-out property <bool> viewed-is-today: true;
@@ -97,9 +96,10 @@ export component AppWindow inherits Window {
     // Until the user picks an end, it follows the start.
     in-out property <bool> draft-end-chosen: false;
     in-out property <string> draft-location: "";
-    in-out property <string> draft-max-pushbacks: "";
-    // See QuickAddPanel.reminder-index.
-    in-out property <int> draft-reminder: 2;
+    in-out property <bool> draft-all-day;
+    // See EntryForm.zone.
+    in-out property <string> draft-zone;
+    in property <[FeatureField]> draft-fields;
     in-out property <bool> is-saving: false;
     in-out property <string> add-error: "";
 
@@ -109,7 +109,9 @@ export component AppWindow inherits Window {
     in-out property <int> edit-start: -1;
     in-out property <int> edit-end: -1;
     in-out property <string> edit-location: "";
-    in-out property <int> edit-reminder: 2;
+    in-out property <bool> edit-all-day;
+    in-out property <string> edit-zone;
+    in property <[FeatureField]> edit-fields;
     in-out property <string> edit-hint: "";
     in-out property <string> edit-error: "";
     in-out property <bool> is-entry-busy: false;
@@ -152,7 +154,10 @@ export component AppWindow inherits Window {
     callback calendar-opened();
     callback calendar-month-step(int /* months */);
     callback toggle-item-completed(int, string);
-    callback add-event-requested(string, int /* start */, int /* end */, string);
+    // Saves the draft.
+    callback add-event-requested();
+    callback draft-field-edited(string /* key */, string /* value */);
+    callback edit-field-edited(string /* key */, string /* value */);
     callback entry-open-requested(string /* id */);
     callback entry-save-requested();
     callback entry-delete-requested();
@@ -364,24 +369,31 @@ export component AppWindow inherits Window {
             }
 
             // Desktop Sidebar
-            if root.width > 700px : QuickAddPanel {
+            if root.width > 700px : Rectangle {
                 width: 320px;
-                event-title <=> root.draft-title;
-                event-date <=> root.draft-date;
-                viewed-date: root.viewed-date;
-                viewed-label: root.current-date-label;
-                start-minutes <=> root.draft-start;
-                end-minutes <=> root.draft-end;
-                end-chosen <=> root.draft-end-chosen;
-                event-location <=> root.draft-location;
-                show-max-pushbacks: root.show-push-back;
-                show-reminder: root.show-reminders;
-                event-max-pushbacks <=> root.draft-max-pushbacks;
-                reminder-index <=> root.draft-reminder;
-                is-saving: root.is-saving;
-                error-message: root.add-error;
-                add-event(title, start, end, location) => {
-                    root.add-event-requested(title, start, end, location);
+                background: Theme.card-background;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                EntryForm {
+                    width: 100%;
+                    height: 100%;
+                    busy-label: "Adding...";
+                    event-title <=> root.draft-title;
+                    event-location <=> root.draft-location;
+                    event-date <=> root.draft-date;
+                    viewed-date: root.viewed-date;
+                    all-day <=> root.draft-all-day;
+                    start-minutes <=> root.draft-start;
+                    end-minutes <=> root.draft-end;
+                    end-chosen <=> root.draft-end-chosen;
+                    zone <=> root.draft-zone;
+                    fields: root.draft-fields;
+                    is-saving: root.is-saving;
+                    error-message: root.add-error;
+                    save-requested => { root.add-event-requested(); }
+                    field-edited(key, value) => { root.draft-field-edited(key, value); }
                 }
             }
         }
@@ -392,24 +404,23 @@ export component AppWindow inherits Window {
         y: 0px;
         width: root.width;
         height: root.height;
+        top-inset: root.safe-area-insets.top;
+        bottom-inset: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
         event-title <=> root.draft-title;
+        event-location <=> root.draft-location;
         event-date <=> root.draft-date;
         viewed-date: root.viewed-date;
-        viewed-label: root.current-date-label;
+        all-day <=> root.draft-all-day;
         start-minutes <=> root.draft-start;
         end-minutes <=> root.draft-end;
         end-chosen <=> root.draft-end-chosen;
-        event-location <=> root.draft-location;
-        event-max-pushbacks <=> root.draft-max-pushbacks;
-        reminder-index <=> root.draft-reminder;
-        show-reminder: root.show-reminders;
-        show-max-pushbacks: root.show-push-back;
+        zone <=> root.draft-zone;
+        fields: root.draft-fields;
         is-saving: root.is-saving;
         error-message: root.add-error;
 
-        add-event(title, start, end, location) => {
-            root.add-event-requested(title, start, end, location);
-        }
+        save-requested => { root.add-event-requested(); }
+        field-edited(key, value) => { root.draft-field-edited(key, value); }
     }
 
     calendar-popup := CalendarPopup {
@@ -544,13 +555,18 @@ export component AppWindow inherits Window {
         y: 0px;
         width: root.width;
         height: root.height;
+        full-screen: root.width <= 700px;
+        top-inset: root.safe-area-insets.top;
+        bottom-inset: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
         event-title <=> root.edit-title;
+        event-location <=> root.edit-location;
         event-date <=> root.edit-date;
+        all-day <=> root.edit-all-day;
         start-minutes <=> root.edit-start;
         end-minutes <=> root.edit-end;
-        event-location <=> root.edit-location;
-        reminder-index <=> root.edit-reminder;
-        show-reminder: root.show-reminders;
+        zone <=> root.edit-zone;
+        fields: root.edit-fields;
+        field-edited(key, value) => { root.edit-field-edited(key, value); }
         hint: root.edit-hint;
         error-message: root.edit-error;
         is-busy: root.is-entry-busy;

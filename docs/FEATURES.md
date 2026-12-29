@@ -1,210 +1,116 @@
 # Adding a feature
 
-A feature is extra data on a schedule entry, such as a checklist.
+A feature is extra data on a schedule entry, such as a priority.
 It is stored in the entry's `misc_data`, so the server needs no changes, and it is encrypted along with the title and description.
 
 `misc_data` holds one JSON object with a table per feature:
 
 ```json
-{"checklist": {"items": ["milk", "eggs"]}, "reminder": {"minutes": 10}}
+{"priority": {"level": 2}, "reminder": {"minutes": 10}}
 ```
 
 `scheduler::features::Feature<T>` (`src/features/feature.h`) reads and writes one of those tables as a C++ struct, `T`, and leaves the others alone.
+`scheduler::features::EntryFormFeature` (`src/features/entry_form_feature.h`) puts a field for it on the add and edit form.
 
-This guide builds a checklist.
-Steps 1 and 2 define the feature.
-Steps 3 and 4 add it to the edit popup.
+This guide builds a priority. Each feature lives in one header, and the form needs no changes.
 
-## 1. Define the data and the feature
+## 1. Define the data
 
-Create `src/features/checklist.h`:
+Create `src/features/priority.h`:
 
 ```cpp
 #pragma once
 
+#include "features/entry_form_feature.h"
 #include "features/feature.h"
 
 #include <string>
-#include <vector>
 
 namespace scheduler::features {
 
-/// The checklist of one entry.
-struct Checklist {
-    std::vector<std::string> items;
+/// The priority of one entry.
+struct Priority {
+    int level = 0;
 };
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Checklist, items)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Priority, level)
 
-/// Keeps a Checklist in an entry's `misc_data`.
-class ChecklistFeature : public Feature<Checklist> {
+/// Keeps a Priority in an entry's `misc_data`.
+class PriorityFeature : public Feature<Priority> {
     protected:
-        std::string key() const override { return "checklist"; }
+        std::string key() const override { return "priority"; }
 };
 
 }
 ```
 
 - List every member you want saved in the `NLOHMANN_...` line. A member left out is silently not stored.
-- Give members defaults (`int minutes = 10;`). Entries saved before a member existed get the default.
+- Give members defaults. Entries saved before a member existed get the default.
 - A struct used as a member needs its own `NLOHMANN_...` line, above the one that uses it.
 - `key()` is stored with the user's data. Pick a unique name and never change it.
 
-A header like this needs no `CMakeLists.txt` change.
-If you add a `.cpp` file, add it to `scheduler_sources`.
-
-## 2. Use it
-
-The feature object holds no data, so one can be kept as a controller member.
-
 | Call | What it does | Returns |
 | --- | --- | --- |
-| `read(entry)` | Gets the checklist | `std::optional<Checklist>`, empty if there is none or it doesn't fit the struct |
-| `create(entry)` | Adds an empty checklist, unless there is one | `false` on failure |
-| `write(entry, value)` | Replaces the checklist | `false` on failure |
-| `remove(entry)` | Deletes the checklist | `false` on failure |
+| `read(entry)` | Gets the data | `std::optional<T>`, empty if there is none or it doesn't fit the struct |
+| `create(entry)` | Adds a default one, unless there is one | `false` on failure |
+| `write(entry, value)` | Replaces it | `false` on failure |
+| `remove(entry)` | Deletes it | `false` on failure |
 
 Changing calls fail, and leave the entry as it was, when `misc_data` holds something other than a JSON object.
 `write` also fails on text that isn't valid UTF-8.
 
-```cpp
-features::ChecklistFeature checklist;
+## 2. Describe its field
 
-Checklist list = checklist.read(entry).value_or(Checklist{});
-list.items.push_back("milk");
-if (!checklist.write(entry, list)) {
-    // Tell the user; the entry is unchanged.
-}
-```
-
-These only change the `ScheduleEntry` in memory. To save it:
-
-- **Existing entry:** pass it to `ScheduleService::update_entry`.
-- **New entry:** write to a blank `ScheduleEntry`, then pass its `misc_data` as the last argument of `create_entry`.
+In the same header, inside the namespace:
 
 ```cpp
-scheduler::schedule_handler::ScheduleEntry draft;
-checklist.write(draft, list);
-schedule_service_.create_entry(title, start_epoch, end_epoch, description, draft.misc_data);
-```
-
-Both calls block on the network, so make them off the UI thread, as `EntryController::save` does.
-
-## 3. Add a field to the edit popup
-
-This example edits the items as one comma-separated line.
-
-`QuickAddPanel` is used by both the add and edit popups, so the field is hidden unless asked for.
-In `ui/quick-add.slint`, add the properties to `QuickAddPanel`:
-
-```slint
-in property <bool> show-checklist: false;
-in-out property <string> event-checklist;
-```
-
-and the field, after the location `LineEdit`:
-
-```slint
-if root.show-checklist: LineEdit {
-    text <=> root.event-checklist;
-    enabled: !root.is-saving;
-    placeholder-text: "Checklist, separated by commas";
-    min-height: 40px;
-}
-```
-
-Pass the value up to the window. In `ui/entry-popup.slint`, add to `EntryPopup`:
-
-```slint
-in-out property <string> event-checklist;
-```
-
-and inside its `QuickAddPanel`:
-
-```slint
-show-checklist: true;
-event-checklist <=> root.event-checklist;
-```
-
-In `ui/app-window.slint`, add to `AppWindow`:
-
-```slint
-in-out property <string> edit-checklist: "";
-```
-
-and inside `entry-popup := EntryPopup`:
-
-```slint
-event-checklist <=> root.edit-checklist;
-```
-
-## 4. Connect it in C++
-
-The edit popup belongs to `EntryController` (`src/components/entry/`).
-
-In `entry.h`, include the feature and add a member:
-
-```cpp
-#include "features/checklist.h"
-```
-
-```cpp
-scheduler::features::ChecklistFeature checklist_;
-```
-
-In `entry.cpp`, add these to the unnamed namespace, to convert between the list and the text:
-
-```cpp
-std::string join_items(const std::vector<std::string>& items) {
-    std::string text;
-    for (const std::string& item : items) {
-        text += (text.empty() ? "" : ", ") + item;
-    }
-    return text;
-}
-
-std::vector<std::string> split_items(const std::string& text) {
-    std::vector<std::string> items;
-    std::size_t start = 0;
-    while (start <= text.size()) {
-        const std::size_t comma = std::min(text.find(',', start), text.size());
-        const std::size_t first = text.find_first_not_of(' ', start);
-        if (first < comma) {
-            const std::size_t last = text.find_last_not_of(' ', comma - 1);
-            items.push_back(text.substr(first, last - first + 1));
+/// The Priority field of the add and edit form.
+class PriorityFormFeature : public EntryFormFeature {
+    public:
+        FieldSpec field() const override {
+            return {"priority", "Features", "Priority", FieldKind::Choice, {"Normal", "High"}, ""};
         }
-        start = comma + 1;
-    }
-    return items;
-}
+        std::string setting() const override { return ""; }
+        std::string default_value() const override { return "0"; }
+        std::string load(const scheduler::schedule_handler::ScheduleEntry& entry) const override {
+            return std::to_string(PriorityFeature().read(entry).value_or(Priority{}).level);
+        }
+        std::optional<std::string> save(scheduler::schedule_handler::ScheduleEntry& entry,
+            const std::string& value) const override {
+            if (!PriorityFeature().write(entry, {std::stoi(value)})) {
+                return "The priority couldn't be saved.";
+            }
+            return std::nullopt;
+        }
+};
 ```
 
-At the end of `EntryController::fill_form`, show the saved value.
-Set it even when there is none, or the previous entry's text stays in the field.
+- `field()` is the key, the category heading, the label, the kind of control, a choice's items and a placeholder.
+  Fields with the same category are listed together, so a new name starts a new section.
+- Values are text: a choice's index, `"true"` or `"false"` for a switch, otherwise what was typed.
+- `setting()` names the setting that turns the feature on, or is `""` if it is always on. See `docs/SETTINGS.md`.
+- `save` returns a message to refuse the value. When editing, it is only called if the user changed the field.
+- Override `shown_when_editing()` to leave the field off existing entries, and `moved()` to act on, or refuse, a move to a later day.
+  `features/push_back.h` does both.
+
+## 3. Register it
+
+In `src/main.cpp`, include the header and add the class to `form_features`:
 
 ```cpp
-const auto list = checklist_.read(base_);
-(*ui)->set_edit_checklist(slint::SharedString(list ? join_items(list->items) : ""));
+form_features.push_back(std::make_unique<scheduler::features::PriorityFormFeature>());
 ```
 
-In `EntryController::save`, write it into `updated`, before the thread starts:
+A header like this needs no `CMakeLists.txt` change.
+If you add a `.cpp` file, add it to `scheduler_sources`.
 
-```cpp
-const std::string text((*ui)->get_edit_checklist());
-// An untouched field leaves misc_data exactly as it was.
-const auto saved = checklist_.read(base_);
-if (text != (saved ? join_items(saved->items) : "")) {
-    const bool ok = text.empty()
-        ? checklist_.remove(updated)
-        : checklist_.write(updated, {split_items(text)});
-    if (!ok) {
-        (*ui)->set_edit_error("The checklist couldn't be saved.");
-        return;
-    }
-}
-```
+## A new kind of control
 
-To set it when an event is first added, repeat steps 3 and 4 for the add panel and pass `misc_data` to `create_entry` in `ScheduleController::add_entry`.
-To show it on the agenda, add a field to `ScheduleItem` (`ui/types.slint`), fill it in `map_entries_to_items` (`schedule.cpp`), and display it in `ui/schedule-card.slint`.
+The kinds are `Choice`, `Number`, `Toggle` and `Text`.
+For another, add it to `FieldKind` and draw it in `ui/feature-row.slint`, which sees the kind as its number in that list.
+
+## Showing it on the agenda
+
+Add a field to `ScheduleItem` (`ui/types.slint`), fill it in `map_entries_to_items` (`schedule.cpp`), and display it in `ui/schedule-card.slint`.
 
 ## Things to watch
 
@@ -212,9 +118,10 @@ To show it on the agenda, add a field to `ScheduleItem` (`ui/types.slint`), fill
 - **Older app versions:** `write` replaces the feature's whole table, so an app that doesn't know a member drops it when it saves that feature.
 - **Changing a member's type:** `read` then returns nothing for old entries. Add a new member instead.
 - **Garbled entries:** if an entry couldn't be decrypted, `read` returns nothing and `update_entry` refuses to save it.
+- **The `time` table:** `features/entry_time.h` keeps all-day and the time zone there. Don't use that key.
 
 ## Check it
 
 Debug builds use the test server, so it is safe to save entries while testing.
-Save a checklist, restart the app, and open the entry again.
-Also open an entry without one, to see that the field is empty.
+Save a value, restart the app, and open the entry again.
+Also open an entry without one, to see that the field shows the default.

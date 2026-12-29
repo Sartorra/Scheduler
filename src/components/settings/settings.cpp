@@ -1,7 +1,5 @@
 #include "settings.h"
 
-#include "components/reminder_choice.h"
-#include "features/reminder.h"
 
 #include <chrono>
 #include <memory>
@@ -121,22 +119,14 @@ void SettingsController::log_out() {
     store_.forget();
     reminders_.clear();
     confirm_.dismiss();
+    schedule_.reset_draft();
 
     if (auto ui = ui_.lock()) {
         (*ui)->set_is_authenticated(false);
         (*ui)->set_current_username("");
         (*ui)->set_schedule_items(std::make_shared<slint::VectorModel<ScheduleItem>>());
-        (*ui)->set_draft_title("");
-        (*ui)->set_draft_date({});
-        (*ui)->set_draft_start(-1);
-        (*ui)->set_draft_end(-1);
-        (*ui)->set_draft_end_chosen(false);
-        (*ui)->set_draft_location("");
-        (*ui)->set_draft_max_pushbacks("");
-        (*ui)->set_draft_reminder(reminder_index(scheduler::features::Reminder{}.minutes));
         (*ui)->set_is_pushing(false);
         (*ui)->set_push_error("");
-        (*ui)->set_add_error("");
         (*ui)->set_is_saving(false);
         (*ui)->invoke_close_entry();
         (*ui)->invoke_close_pin();
@@ -148,6 +138,8 @@ void SettingsController::log_out() {
         (*ui)->set_edit_start(-1);
         (*ui)->set_edit_end(-1);
         (*ui)->set_edit_location("");
+        (*ui)->set_edit_all_day(false);
+        (*ui)->set_edit_zone("");
         (*ui)->set_edit_hint("");
         (*ui)->set_edit_error("");
         (*ui)->set_is_entry_busy(false);

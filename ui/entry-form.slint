@@ -1,0 +1,398 @@
+import { Button, LineEdit, ListView, ScrollView, Switch, TimePickerPopup, Time, DatePickerPopup, Date } from "std-widgets.slint";
+import { Theme, FeatureField, TimeZones } from "types.slint";
+import { FeatureRow } from "feature-row.slint";
+import { BackScope } from "back-scope.slint";
+
+component Separator inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// A large tappable line: what it is on the left, what is chosen on the right.
+component FormRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> enabled: true;
+
+    callback clicked();
+
+    min-height: 52px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.card-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label + " " + root.value;
+    accessible-action-default => { touch.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 12px;
+
+        Text {
+            text: root.label;
+            color: Theme.muted-foreground;
+            font-size: 16px;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.value;
+            color: Theme.foreground;
+            font-size: 16px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The add and edit form: the sidebar, and the inside of both popups.
+export component EntryForm inherits Rectangle {
+    in-out property <string> event-title;
+    in-out property <string> event-location;
+    // Year 0 while not set: the event then goes on the day being viewed.
+    in-out property <Date> event-date;
+    in property <Date> viewed-date;
+    in-out property <bool> all-day;
+    // Minutes since midnight, -1 while not set.
+    in-out property <int> start-minutes: -1;
+    in-out property <int> end-minutes: -1;
+    // Until the user picks an end, it follows the start.
+    in-out property <bool> end-chosen;
+    // IANA name, or empty for the system's zone.
+    in-out property <string> zone;
+    in property <[FeatureField]> fields;
+    in property <bool> is-saving;
+    in property <string> busy-label: "Saving...";
+    in property <string> hint;
+    in property <string> error-message;
+    in property <bool> closable;
+    in property <bool> deletable;
+    // Phones draw their system bars and keyboard over the window.
+    in property <length> top-inset;
+    in property <length> bottom-inset;
+
+    callback save-requested();
+    callback delete-requested();
+    callback close-requested();
+    callback field-edited(string /* key */, string /* value */);
+
+    property <bool> picking-zone;
+    property <bool> picking-end;
+    property <Time> picker-time;
+    property <Date> shown-date: root.event-date.year == 0 ? root.viewed-date : root.event-date;
+
+    preferred-height: header.preferred-height + body-content.preferred-height + root.top-inset + root.bottom-inset;
+
+    // Handles Android's Back. False if the form had nothing to go back from.
+    public function back() -> bool {
+        if (root.picking-zone) {
+            root.picking-zone = false;
+            return true;
+        }
+        false
+    }
+
+    pure function two-digits(value: int) -> string {
+        value < 10 ? "0" + value : "" + value
+    }
+
+    // Same 12-hour form as the agenda, e.g. "04:00 PM".
+    pure function time-label(minutes: int) -> string {
+        if minutes < 0 {
+            return "--:--";
+        }
+        two-digits(mod(floor(minutes / 60) + 11, 12) + 1) + ":" + two-digits(mod(minutes, 60))
+            + (minutes < 720 ? " AM" : " PM")
+    }
+
+    pure function date-label(date: Date) -> string {
+        if date.year == 0 {
+            return "";
+        }
+        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.month - 1]
+            + " " + date.day + ", " + date.year
+    }
+
+    function pick-time(is-end: bool) {
+        root.picking-end = is-end;
+        let current = is-end ? root.end-minutes : root.start-minutes;
+        let minutes = current < 0 ? 9 * 60 : current;
+        root.picker-time = { hour: floor(minutes / 60), minute: mod(minutes, 60) };
+        time-picker.show();
+    }
+
+    function set-picked-time(minutes: int) {
+        if (root.picking-end) {
+            root.end-minutes = minutes;
+            root.end-chosen = true;
+        } else {
+            root.start-minutes = minutes;
+            if (!root.end-chosen) {
+                root.end-minutes = min(minutes + 60, 23 * 60 + 59);
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding-top: root.top-inset;
+        padding-bottom: root.bottom-inset;
+
+        header := HorizontalLayout {
+            padding: 12px;
+            spacing: 12px;
+
+            if root.closable || root.picking-zone : Button {
+                text: root.picking-zone ? "Back" : "Close";
+                min-height: 42px;
+                clicked => {
+                    if (!root.back()) {
+                        root.close-requested();
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if !root.picking-zone : Button {
+                text: root.is-saving ? root.busy-label : "Save";
+                primary: true;
+                min-height: 42px;
+                min-width: 88px;
+                enabled: !root.is-saving && root.event-title != ""
+                    && (root.all-day || (root.start-minutes >= 0 && root.end-minutes >= 0));
+                clicked => { root.save-requested(); }
+            }
+        }
+
+        // The list of time zones takes the place of the fields.
+        Rectangle {
+            vertical-stretch: 1;
+            preferred-height: body-content.preferred-height;
+
+            scroll := ScrollView {
+                visible: !root.picking-zone;
+                viewport-width: self.visible-width;
+                viewport-height: max(self.visible-height, body-content.preferred-height);
+
+                body-content := VerticalLayout {
+                    alignment: start;
+                    width: scroll.visible-width;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 16px;
+                    spacing: 10px;
+
+                    LineEdit {
+                        text <=> root.event-title;
+                        enabled: !root.is-saving;
+                        placeholder-text: "Add title";
+                        font-size: 20px;
+                        min-height: 56px;
+                    }
+
+                    LineEdit {
+                        text <=> root.event-location;
+                        enabled: !root.is-saving;
+                        placeholder-text: "Location or link";
+                        min-height: 48px;
+                    }
+
+                    Separator { }
+
+                    HorizontalLayout {
+                        spacing: 10px;
+
+                        // A clock.
+                        VerticalLayout {
+                            alignment: center;
+
+                            Path {
+                                width: 22px;
+                                height: 22px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                fill: transparent;
+                                stroke: Theme.foreground;
+                                stroke-width: 2px;
+                                commands: "M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2 Z M12 6 L12 12 L16 14";
+                            }
+                        }
+
+                        Text {
+                            text: "Time";
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        all-day-switch := Switch {
+                            text: "All-day";
+                            checked: root.all-day;
+                            enabled: !root.is-saving;
+                            toggled => { root.all-day = self.checked; }
+                        }
+                    }
+
+                    VerticalLayout {
+                        FormRow {
+                            label: "Date";
+                            value: root.date-label(root.shown-date);
+                            enabled: !root.is-saving;
+                            clicked => { date-picker.show(); }
+                        }
+
+                        if !root.all-day : FormRow {
+                            label: "Start";
+                            value: root.time-label(root.start-minutes);
+                            enabled: !root.is-saving;
+                            clicked => { root.pick-time(false); }
+                        }
+
+                        if !root.all-day : FormRow {
+                            label: "End";
+                            value: root.time-label(root.end-minutes);
+                            enabled: !root.is-saving;
+                            clicked => { root.pick-time(true); }
+                        }
+
+                        FormRow {
+                            label: "Time zone";
+                            value: root.zone == "" ? TimeZones.system : root.zone;
+                            enabled: !root.is-saving;
+                            clicked => {
+                                TimeZones.search("");
+                                root.picking-zone = true;
+                            }
+                        }
+                    }
+
+                    // The features that are on. With none, there is nothing here.
+                    for field in root.fields : VerticalLayout {
+                        Separator { }
+
+                        if field.first-in-category : Text {
+                            text: field.category;
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Theme.foreground;
+                        }
+
+                        FeatureRow {
+                            field: field;
+                            enabled: !root.is-saving;
+                            edited(value) => { root.field-edited(field.key, value); }
+                        }
+                    }
+
+                    if root.hint != "" : Text {
+                        text: root.hint;
+                        color: Theme.muted-foreground;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+
+                    if root.error-message != "" : Text {
+                        text: root.error-message;
+                        color: Theme.error;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+
+                    if root.deletable : Button {
+                        text: "Delete";
+                        min-height: 48px;
+                        enabled: !root.is-saving;
+                        clicked => { root.delete-requested(); }
+                    }
+                }
+            }
+
+            if root.picking-zone : VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-bottom: 8px;
+                spacing: 8px;
+
+                LineEdit {
+                    placeholder-text: "Search time zones";
+                    min-height: 48px;
+                    edited(text) => { TimeZones.search(text); }
+                }
+
+                ListView {
+                    vertical-stretch: 1;
+                    min-height: 260px;
+
+                    for name in TimeZones.matches : FormRow {
+                        height: 48px;
+                        label: name;
+                        value: name == (root.zone == "" ? TimeZones.system : root.zone) ? "✓" : "";
+                        clicked => {
+                            root.zone = name;
+                            root.picking-zone = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Flipping the switch ends its binding, so later changes are copied over.
+    changed all-day => {
+        all-day-switch.checked = root.all-day;
+    }
+
+    date-picker := DatePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        date: root.shown-date;
+
+        accepted(date) => {
+            root.event-date = date;
+        }
+
+        BackScope {
+            width: 0px;
+            height: 0px;
+            back => {
+                date-picker.close();
+                true
+            }
+        }
+    }
+
+    // Lives in the form so that opening it from a popup leaves that popup open.
+    time-picker := TimePickerPopup {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        title: root.picking-end ? "End time" : "Start time";
+        // The 12-hour mode of Slint 1.19.1 mixes up AM and PM.
+        use-24-hour-format: true;
+        time: root.picker-time;
+
+        accepted(time) => {
+            root.set-picked-time(time.hour * 60 + time.minute);
+        }
+
+        BackScope {
+            width: 0px;
+            height: 0px;
+            back => {
+                time-picker.close();
+                true
+            }
+        }
+    }
+}

@@ -2,9 +2,8 @@
 
 #include "auto_sync.h"
 #include "local_time.h"
-#include "components/reminder_choice.h"
+#include "features/entry_time.h"
 #include "features/push_back.h"
-#include "features/reminder.h"
 
 #include <algorithm>
 #include <array>
@@ -71,7 +70,8 @@ std::shared_ptr<slint::VectorModel<CalendarDay>> build_month(
         cell.day = day;
         cell.is_today = offset == 0;
         cell.has_events = std::any_of(entries.begin(), entries.end(), [&](const auto& entry) {
-            return entry.end_epoch >= start && entry.start_epoch <= end;
+            const auto span = scheduler::features::local_span(entry);
+            return span.end >= start && span.start <= end;
         });
     }
     return std::make_shared<slint::VectorModel<CalendarDay>>(std::move(cells));
@@ -85,7 +85,7 @@ constexpr std::array<std::uint32_t, 5> kPalette = {
 
 std::vector<ScheduleItem> map_entries_to_items(std::vector<scheduler::schedule_handler::ScheduleEntry> entries) {
     std::stable_sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-        return a.start_epoch < b.start_epoch;
+        return scheduler::features::local_span(a).start < scheduler::features::local_span(b).start;
     });
 
     std::vector<ScheduleItem> items;
@@ -95,7 +95,8 @@ std::vector<ScheduleItem> map_entries_to_items(std::vector<scheduler::schedule_h
         ScheduleItem item;
         item.id = slint::SharedString(entry.schedule_id);
         item.title = slint::SharedString(entry.title);
-        item.time_range = slint::SharedString(format_time_label(entry.start_epoch) + " - " + format_time_label(entry.end_epoch));
+        item.time_range = slint::SharedString(scheduler::features::time_info(entry).all_day ? std::string("All day")
+            : format_time_label(entry.start_epoch) + " - " + format_time_label(entry.end_epoch));
         item.location = slint::SharedString(entry.description);
         item.category_color = slint::Color::from_argb_encoded(kPalette[i % kPalette.size()]);
         item.completed = false;
@@ -113,6 +114,20 @@ std::vector<ScheduleItem> map_entries_to_items(std::vector<scheduler::schedule_h
     return items;
 }
 
+// An all-day entry made in another zone can lie this far outside its own date.
+constexpr std::int64_t kZoneMargin = 2 * 24 * 60 * 60;
+
+// The entries that take up part of the window on this device's calendar.
+std::vector<scheduler::schedule_handler::ScheduleEntry> within(
+    std::vector<scheduler::schedule_handler::ScheduleEntry> entries, std::int64_t start, std::int64_t end)
+{
+    std::erase_if(entries, [&](const auto& entry) {
+        const auto span = scheduler::features::local_span(entry);
+        return span.end < start || span.start > end;
+    });
+    return entries;
+}
+
 bool same_entries(
     const std::vector<scheduler::schedule_handler::ScheduleEntry>& a,
     const std::vector<scheduler::schedule_handler::ScheduleEntry>& b)
@@ -128,8 +143,20 @@ bool same_entries(
 }
 
 ScheduleController::ScheduleController(slint::ComponentHandle<AppWindow> ui, scheduler::schedule_handler::ScheduleService& schedule_service,
-    ConfirmController& confirm, scheduler::settings::SettingsService& settings)
-    : ui_(ui), schedule_service_(schedule_service), confirm_(confirm), settings_(settings) {
+    ConfirmController& confirm, scheduler::settings::SettingsService& settings,
+    const scheduler::features::EntryFormFeatures& features)
+    : ui_(ui), schedule_service_(schedule_service), confirm_(confirm), settings_(settings),
+      draft_fields_(features, settings, false) {
+
+    ui->set_draft_fields(draft_fields_.model());
+    ui->on_draft_field_edited([this](slint::SharedString key, slint::SharedString value) {
+        draft_fields_.set_value(std::string(key), std::string(value));
+    });
+    for (const auto& feature : features) {
+        if (!feature->setting().empty()) {
+            settings_.on_change(feature->setting(), [this](bool) { draft_fields_.rebuild(); });
+        }
+    }
 
     ui->on_refresh_schedule([this]() {
         refresh_current_day(browse_mode());
@@ -164,8 +191,8 @@ ScheduleController::ScheduleController(slint::ComponentHandle<AppWindow> ui, sch
         show_month(std::clamp(calendar_months_ + months, kFirstCalendarMonth, kLastCalendarMonth));
     });
 
-    ui->on_add_event_requested([this](slint::SharedString title, int start_minutes, int end_minutes, slint::SharedString location) {
-        add_entry(std::string(title), start_minutes, end_minutes, std::string(location));
+    ui->on_add_event_requested([this]() {
+        add_entry();
     });
 
     settings_.on_change(kAutoSyncSetting, [this](bool on) {
@@ -180,18 +207,12 @@ ScheduleController::ScheduleController(slint::ComponentHandle<AppWindow> ui, sch
             refresh_listener_();
         }
     });
-    settings_.on_change(scheduler::features::kRemindersSetting, [this](bool on) {
-        if (auto ui = ui_.lock()) {
-            (*ui)->set_show_reminders(on);
-        }
-    });
     settings_.on_change(scheduler::features::kPushBackSetting, [this](bool on) {
         if (auto ui = ui_.lock()) {
             (*ui)->set_show_push_back(on);
             (*ui)->set_push_error("");
         }
     });
-    ui->set_show_reminders(settings_.get(scheduler::features::kRemindersSetting));
     ui->set_show_push_back(settings_.get(scheduler::features::kPushBackSetting));
 
     auto_sync_timer_.start(slint::TimerMode::Repeated, std::chrono::minutes(15), [this]() {
@@ -274,7 +295,7 @@ void ScheduleController::show_month(int months) {
     const std::string username((*ui)->get_current_username());
 
     std::thread([this, start_epoch, end_epoch, months, request, username, mode = browse_mode()]() {
-        auto result = schedule_service_.sync_schedule(start_epoch, end_epoch, mode);
+        auto result = schedule_service_.sync_schedule(start_epoch - kZoneMargin, end_epoch + kZoneMargin, mode);
 
         slint::invoke_from_event_loop([this, result = std::move(result), months, request, username]() {
             auto ui = ui_.lock();
@@ -307,7 +328,8 @@ void ScheduleController::refresh_current_day(scheduler::schedule_handler::SyncMo
     const std::string username((*ui)->get_current_username());
 
     std::thread([this, start_epoch, end_epoch, request, day_offset, username, mode]() {
-        auto result = schedule_service_.sync_schedule(start_epoch, end_epoch, mode);
+        auto result = schedule_service_.sync_schedule(start_epoch - kZoneMargin, end_epoch + kZoneMargin, mode);
+        result.entries = within(std::move(result.entries), start_epoch, end_epoch);
 
         slint::invoke_from_event_loop([this, result = std::move(result), request, day_offset, username]() {
             auto ui = ui_.lock();
@@ -361,7 +383,22 @@ void ScheduleController::refresh_current_day(scheduler::schedule_handler::SyncMo
     }).detach();
 }
 
-void ScheduleController::add_entry(const std::string& title, int start_minutes, int end_minutes, const std::string& location) {
+void ScheduleController::reset_draft() {
+    draft_fields_.reset();
+    if (auto ui = ui_.lock()) {
+        (*ui)->set_draft_title("");
+        (*ui)->set_draft_date({});
+        (*ui)->set_draft_all_day(false);
+        (*ui)->set_draft_start(-1);
+        (*ui)->set_draft_end(-1);
+        (*ui)->set_draft_end_chosen(false);
+        (*ui)->set_draft_location("");
+        (*ui)->set_draft_zone("");
+        (*ui)->set_add_error("");
+    }
+}
+
+void ScheduleController::add_entry() {
     auto ui = ui_.lock();
     if (!ui || (*ui)->get_is_saving()) {
         return;
@@ -375,38 +412,35 @@ void ScheduleController::add_entry(const std::string& title, int start_minutes, 
     }
 
     const auto date = (*ui)->get_draft_date();
-    const std::int64_t day = date.year == 0 ? day_offset_ : day_offset_of(date.year, date.month, date.day);
-    const std::int64_t start_epoch = compute_local_epoch(day, start_minutes / 60, start_minutes % 60);
-    const std::int64_t end_epoch = compute_local_epoch(day, end_minutes / 60, end_minutes % 60);
-    if (end_epoch <= start_epoch) {
+    scheduler::features::EntryTimes times;
+    times.info.all_day = (*ui)->get_draft_all_day();
+    times.info.zone = std::string((*ui)->get_draft_zone());
+    // With no date picked, it goes on the day being viewed.
+    const auto viewed = (*ui)->get_viewed_date();
+    const auto& picked = date.year == 0 ? viewed : date;
+    times.day = scheduler::timezones::day_number({picked.year, picked.month, picked.day});
+    times.start_minutes = (*ui)->get_draft_start();
+    times.end_minutes = (*ui)->get_draft_end();
+
+    scheduler::schedule_handler::ScheduleEntry draft;
+    if (!scheduler::features::write_times(draft, times)) {
+        (*ui)->set_add_error("The time couldn't be saved.");
+        return;
+    }
+    if (draft.end_epoch <= draft.start_epoch) {
         (*ui)->set_add_error("The end time must be after the start time.");
         return;
     }
-
-    // Blank means no limit, which needs no record.
-    scheduler::schedule_handler::ScheduleEntry draft;
-    const std::string max_text((*ui)->get_draft_max_pushbacks());
-    // A hidden field's text is ignored.
-    if (settings_.get(scheduler::features::kPushBackSetting) && !max_text.empty()) {
-        if (max_text.size() > 3 || max_text.find_first_not_of("0123456789") != std::string::npos) {
-            (*ui)->set_add_error("Max pushbacks must be a whole number from 0 to 999.");
-            return;
-        }
-        scheduler::features::PushBack record;
-        record.max = std::stoi(max_text);
-        if (!scheduler::features::PushBackFeature().write(draft, record)) {
-            (*ui)->set_add_error("The pushback limit couldn't be saved.");
-            return;
-        }
-    }
-
-    // The default needs no record.
-    const int minutes = kReminderMinutes.at((*ui)->get_draft_reminder());
-    if (settings_.get(scheduler::features::kRemindersSetting) && minutes != scheduler::features::Reminder{}.minutes
-        && !scheduler::features::ReminderFeature().write(draft, {minutes})) {
-        (*ui)->set_add_error("The reminder couldn't be saved.");
+    if (const auto error = draft_fields_.apply(draft)) {
+        (*ui)->set_add_error(slint::SharedString(*error));
         return;
     }
+    const std::string title((*ui)->get_draft_title());
+    const std::string location((*ui)->get_draft_location());
+    const std::int64_t start_epoch = draft.start_epoch;
+    const std::int64_t end_epoch = draft.end_epoch;
+    // The day of this device's calendar it lands on.
+    const std::int64_t day = day_of(scheduler::features::local_span(draft).start);
 
     (*ui)->set_is_saving(true);
     const std::uint64_t save = ++last_save_;
@@ -433,14 +467,7 @@ void ScheduleController::add_entry(const std::string& title, int start_minutes, 
                 return;
             }
 
-            (*ui)->set_draft_title("");
-            (*ui)->set_draft_date({});
-            (*ui)->set_draft_start(-1);
-            (*ui)->set_draft_end(-1);
-            (*ui)->set_draft_end_chosen(false);
-            (*ui)->set_draft_location("");
-            (*ui)->set_draft_max_pushbacks("");
-            (*ui)->set_draft_reminder(reminder_index(scheduler::features::Reminder{}.minutes));
+            reset_draft();
             (*ui)->invoke_close_quick_add();
             // Show the day the event landed on.
             show_day(day);

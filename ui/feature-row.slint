@@ -1,0 +1,45 @@
+import { LineEdit, ComboBox, Switch } from "std-widgets.slint";
+import { Theme, FeatureField } from "types.slint";
+
+// Draws one feature's field. A new kind of control is added here.
+export component FeatureRow inherits VerticalLayout {
+    in property <FeatureField> field;
+    in property <bool> enabled;
+
+    callback edited(string /* value */);
+
+    spacing: 6px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+
+    if root.field.kind != 2 : Text {
+        text: root.field.label;
+        color: Theme.foreground;
+    }
+
+    if root.field.kind == 0 : ComboBox {
+        accessible-label: root.field.label;
+        model: root.field.choices;
+        current-index: root.field.value.to-float();
+        enabled: root.enabled;
+        min-height: 48px;
+        selected => { root.edited(self.current-index); }
+    }
+
+    if root.field.kind == 1 || root.field.kind == 3 : LineEdit {
+        accessible-label: root.field.label;
+        text: root.field.value;
+        input-type: root.field.kind == 1 ? InputType.number : InputType.text;
+        placeholder-text: root.field.placeholder;
+        enabled: root.enabled;
+        min-height: 48px;
+        edited(text) => { root.edited(text); }
+    }
+
+    if root.field.kind == 2 : Switch {
+        text: root.field.label;
+        checked: root.field.value == "true";
+        enabled: root.enabled;
+        toggled => { root.edited(self.checked ? "true" : "false"); }
+    }
+}

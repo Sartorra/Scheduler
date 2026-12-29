@@ -101,6 +101,9 @@ set(scheduler_sources
     src/reminders/notification.cpp
     src/reminders/reminder_service.cpp
     src/components/schedule/local_time.cpp
+    src/components/entry_form/feature_fields.cpp
+    src/features/entry_time.cpp
+    src/time/time_zone.cpp
     src/json/json.hpp
 )
 

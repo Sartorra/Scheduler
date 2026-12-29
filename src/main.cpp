@@ -11,12 +11,14 @@
 #include "components/schedule/schedule.h"
 #include "components/settings/settings.h"
 #include "components/theme/theme.h"
+#include "features/entry_form_feature.h"
 #include "features/push_back.h"
 #include "features/reminder.h"
 #include "net/https_client.h"
 #include "reminders/reminder_service.h"
 #include "schedule_handler/schedule_service.h"
 #include "settings/settings_service.h"
+#include "time/time_zone.h"
 #include "vault/key_store.h"
 
 #include <curl/curl.h>
@@ -25,8 +27,11 @@
 #endif
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <thread>
+#include <vector>
+#include <cctype>
 
 namespace {
 
@@ -48,6 +53,36 @@ void check_server_health(std::string url) {
         std::cout << summary << std::endl;
 #endif
     }).detach();
+}
+
+// Gives the form its time zones: the system's, and those matching a search.
+void offer_time_zones(const slint::ComponentHandle<AppWindow>& ui) {
+    const TimeZones& global = ui->global<TimeZones>();
+    global.set_system(slint::SharedString(scheduler::timezones::system_zone()));
+    global.on_search([weak = slint::ComponentWeakHandle<AppWindow>(ui)](const slint::SharedString& text) {
+        auto ui = weak.lock();
+        if (!ui) {
+            return;
+        }
+        // "new york" finds America/New_York.
+        const auto simplified = [](std::string name) {
+            for (char& c : name) {
+                c = c == '_' ? ' ' : static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return name;
+        };
+        const std::string wanted = simplified(std::string(text));
+        std::vector<slint::SharedString> matches;
+        for (const std::string& name : scheduler::timezones::zone_names()) {
+            if (simplified(name).find(wanted) != std::string::npos) {
+                matches.emplace_back(name);
+            }
+        }
+        const TimeZones& global = (*ui)->global<TimeZones>();
+        // The system's zone can change while the app runs.
+        global.set_system(slint::SharedString(scheduler::timezones::system_zone()));
+        global.set_matches(std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(matches)));
+    });
 }
 
 // Where to keep a file the app writes. On Android, MainActivity names the app's private directory.
@@ -102,15 +137,21 @@ int main(int argc, char **argv)
     scheduler::components::add_auto_sync_setting(settings_service);
     scheduler::features::add_reminders_setting(settings_service);
     scheduler::features::add_push_back_setting(settings_service);
+    // The features of the add and edit form, in the order listed. See docs/FEATURES.md.
+    scheduler::features::EntryFormFeatures form_features;
+    form_features.push_back(std::make_unique<scheduler::features::ReminderFormFeature>());
+    form_features.push_back(std::make_unique<scheduler::features::PushBackFormFeature>());
+    offer_time_zones(ui);
     scheduler::reminders::ReminderService reminder_service(auth_service, schedule_service, settings_service, reminders_path);
     settings_service.on_change(scheduler::features::kRemindersSetting, [&reminder_service](bool) { reminder_service.refresh(); });
-    scheduler::components::ScheduleController schedule_controller(ui, schedule_service, confirm_controller, settings_service);
+    scheduler::components::ScheduleController schedule_controller(ui, schedule_service, confirm_controller, settings_service,
+        form_features);
     schedule_controller.on_refresh([&reminder_service]() { reminder_service.refresh(); });
     reminder_service.refresh();
     scheduler::components::SettingsController settings_controller(ui, auth_service, confirm_controller, key_store,
         reminder_service, settings_service, schedule_controller);
     scheduler::components::EntryController entry_controller(ui, schedule_service, schedule_controller, confirm_controller,
-        settings_service);
+        settings_service, form_features);
     scheduler::components::PushBackController push_back_controller(ui, schedule_service, schedule_controller);
 
     ui->run();

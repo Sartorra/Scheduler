@@ -1,18 +1,24 @@
-import { ScrollView, Date } from "std-widgets.slint";
-import { QuickAddPanel } from "quick-add.slint";
+import { Date } from "std-widgets.slint";
+import { EntryForm } from "entry-form.slint";
+import { Theme, FeatureField } from "types.slint";
 import { BackScope } from "back-scope.slint";
 
-// Edits or deletes one existing entry.
+// Edits or deletes one existing entry. The whole window on narrow ones,
+// otherwise a panel over the dimmed app.
 export component EntryPopup inherits PopupWindow {
     close-policy: PopupClosePolicy.no-auto-close;
 
+    in property <bool> full-screen;
+    in property <length> top-inset;
+    in property <length> bottom-inset;
     in-out property <string> event-title;
+    in-out property <string> event-location;
     in-out property <Date> event-date;
+    in-out property <bool> all-day;
     in-out property <int> start-minutes: -1;
     in-out property <int> end-minutes: -1;
-    in-out property <string> event-location;
-    in-out property <int> reminder-index;
-    in property <bool> show-reminder;
+    in-out property <string> zone;
+    in property <[FeatureField]> fields;
     in property <string> hint;
     in property <string> error-message;
     in property <bool> is-busy;
@@ -20,61 +26,57 @@ export component EntryPopup inherits PopupWindow {
 
     callback save-requested();
     callback delete-requested();
+    callback field-edited(string, string);
 
     BackScope {
         back => {
-            root.close();
+            if (!form.back()) {
+                root.close();
+            }
             true
         }
 
-        // Backdrop dimming the main window behind the popup
         Rectangle {
-            background: #000000.transparentize(0.45);
+            background: root.full-screen ? Theme.background : #000000.transparentize(0.45);
 
-            ScrollView {
-                width: 100%;
-                height: 100%;
+            // Keeps clicks from reaching the app behind.
+            TouchArea { }
 
-                VerticalLayout {
-                    alignment: center;
-                    padding: 20px;
+            Rectangle {
+                width: root.full-screen ? parent.width : min(440px, parent.width - 32px);
+                height: root.full-screen ? parent.height : min(form.preferred-height, parent.height - 32px);
+                background: root.full-screen ? Theme.background : Theme.card-background;
+                border-radius: root.full-screen ? 0px : 12px;
+                border-width: root.full-screen ? 0px : 1px;
+                border-color: Theme.border;
 
-                    HorizontalLayout {
-                        alignment: center;
+                form := EntryForm {
+                    width: 100%;
+                    height: 100%;
+                    top-inset: root.full-screen ? root.top-inset : 0px;
+                    bottom-inset: root.full-screen ? root.bottom-inset : 0px;
+                    closable: true;
+                    deletable: true;
+                    busy-label: root.is-deleting ? "Deleting..." : "Saving...";
+                    // Moving the start of an existing entry leaves its end alone.
+                    end-chosen: true;
+                    event-title <=> root.event-title;
+                    event-location <=> root.event-location;
+                    event-date <=> root.event-date;
+                    viewed-date: root.event-date;
+                    all-day <=> root.all-day;
+                    start-minutes <=> root.start-minutes;
+                    end-minutes <=> root.end-minutes;
+                    zone <=> root.zone;
+                    fields: root.fields;
+                    hint: root.hint;
+                    error-message: root.error-message;
+                    is-saving: root.is-busy;
 
-                        QuickAddPanel {
-                            max-width: 400px;
-                            horizontal-stretch: 1;
-                            heading: "Edit Event";
-                            submit-label: "Save";
-                            busy-label: root.is-deleting ? "Deleting..." : "Saving...";
-                            closable: true;
-                            deletable: true;
-                            // Moving the start of an existing entry leaves its end alone.
-                            end-chosen: true;
-                            event-title <=> root.event-title;
-                            event-date <=> root.event-date;
-                            viewed-date: root.event-date;
-                            start-minutes <=> root.start-minutes;
-                            end-minutes <=> root.end-minutes;
-                            event-location <=> root.event-location;
-                            reminder-index <=> root.reminder-index;
-                            show-reminder: root.show-reminder;
-                            hint: root.hint;
-                            is-saving: root.is-busy;
-                            error-message: root.error-message;
-
-                            add-event => {
-                                root.save-requested();
-                            }
-                            delete-requested => {
-                                root.delete-requested();
-                            }
-                            close-requested => {
-                                root.close();
-                            }
-                        }
-                    }
+                    save-requested => { root.save-requested(); }
+                    delete-requested => { root.delete-requested(); }
+                    close-requested => { root.close(); }
+                    field-edited(key, value) => { root.field-edited(key, value); }
                 }
             }
         }

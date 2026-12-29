@@ -1,5 +1,6 @@
 #pragma once
 
+#include "features/entry_form_feature.h"
 #include "features/feature.h"
 #include "settings/settings_service.h"
 
@@ -49,6 +50,50 @@ class PushBackFeature : public Feature<PushBack> {
 
     protected:
         std::string key() const override { return "push_back"; }
+};
+
+/// The Max pushbacks field of the add form. Editing has no field, but a move
+/// to a later day is counted there.
+class PushBackFormFeature : public EntryFormFeature {
+    public:
+        FieldSpec field() const override {
+            return {"max_pushbacks", "Features", "Max pushbacks", FieldKind::Number, {}, "Blank for no limit"};
+        }
+        std::string setting() const override { return kPushBackSetting; }
+        bool shown_when_editing() const override { return false; }
+        std::string default_value() const override { return ""; }
+        std::string load(const scheduler::schedule_handler::ScheduleEntry& entry) const override {
+            const int max = PushBackFeature().read(entry).value_or(PushBack{}).max;
+            return max < 0 ? "" : std::to_string(max);
+        }
+        std::optional<std::string> save(scheduler::schedule_handler::ScheduleEntry& entry,
+            const std::string& value) const override {
+            // Blank means no limit, which needs no record.
+            if (value.empty()) {
+                return std::nullopt;
+            }
+            if (value.size() > 3 || value.find_first_not_of("0123456789") != std::string::npos) {
+                return "Max pushbacks must be a whole number from 0 to 999.";
+            }
+            const PushBackFeature feature;
+            PushBack record = feature.read(entry).value_or(PushBack{});
+            record.max = std::stoi(value);
+            if (!feature.write(entry, record)) {
+                return "The pushback limit couldn't be saved.";
+            }
+            return std::nullopt;
+        }
+        std::optional<std::string> moved(scheduler::schedule_handler::ScheduleEntry& entry,
+            std::int64_t previous_start) const override {
+            const PushBackFeature feature;
+            if (feature.read(entry).value_or(PushBack{}).limit_reached()) {
+                return "This event can't be pushed back any more.";
+            }
+            if (!feature.record_push(entry, previous_start)) {
+                return "The push back couldn't be recorded, so the event was not saved.";
+            }
+            return std::nullopt;
+        }
 };
 
 }

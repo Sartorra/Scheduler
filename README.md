@@ -6,7 +6,9 @@ It is written in C++20 with a [Slint](https://slint.dev) user interface, and syn
 ## Features
 
 - A day-by-day agenda, with a calendar that marks the days that have events.
-- Quick Add for new events, with a date, start and end time, and location or link.
+- Adding events with a title, location or link, date, start and end time, and time zone (your system's unless you pick another).
+  Narrow windows and phones get a full screen for it; wider windows have the same form in a sidebar.
+- All-day events, which stay on their date in every time zone.
 - Pushing an event back to the next day or a chosen date, with a count on the event and an optional limit set when it is added.
   Moving it to a later day by editing counts too.
 - Reminder notifications, even when the app is closed: at the start of an event, or 10 minutes (the default), 1 hour or 1 day before, or off.

@@ -60,3 +60,26 @@ export struct ScheduleItem {
     push-label: string,
     can-push: bool,
 }
+
+// One feature's field in the add and edit form. See docs/FEATURES.md.
+export struct FeatureField {
+    key: string,
+    category: string,
+    // Set on the field that gets the category's heading.
+    first-in-category: bool,
+    label: string,
+    // features::FieldKind: 0 choice, 1 number, 2 switch, 3 text.
+    kind: int,
+    choices: [string],
+    placeholder: string,
+    // A choice's index, or "true" or "false" for a switch.
+    value: string,
+}
+
+// The time zones the form offers. C++ fills it in.
+export global TimeZones {
+    // The system's zone, used while the form has none of its own.
+    in property <string> system;
+    in property <[string]> matches;
+    callback search(string /* part of a name */);
+}

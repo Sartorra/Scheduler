@@ -16,6 +16,9 @@ public class MainActivity extends NativeActivity {
 
     static {
         System.loadLibrary("c++_shared");
+        // NativeActivity loads this one without telling it about Java, which
+        // src/time needs for time zones.
+        System.loadLibrary("scheduler");
     }
 
     @Override

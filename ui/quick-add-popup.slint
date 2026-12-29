@@ -1,76 +1,67 @@
-import { ScrollView, Date } from "std-widgets.slint";
-import { QuickAddPanel } from "quick-add.slint";
+import { Date } from "std-widgets.slint";
+import { EntryForm } from "entry-form.slint";
+import { Theme, FeatureField } from "types.slint";
 import { BackScope } from "back-scope.slint";
 
+// Adds an entry from a narrow window, which the form fills.
 export component QuickAddPopup inherits PopupWindow {
     close-policy: PopupClosePolicy.no-auto-close;
 
+    in property <length> top-inset;
+    in property <length> bottom-inset;
     in-out property <string> event-title;
+    in-out property <string> event-location;
     in-out property <Date> event-date;
     in property <Date> viewed-date;
-    in property <string> viewed-label;
+    in-out property <bool> all-day;
     in-out property <int> start-minutes: -1;
     in-out property <int> end-minutes: -1;
     in-out property <bool> end-chosen: false;
-    in-out property <string> event-location;
-    in-out property <string> event-max-pushbacks;
-    in-out property <int> reminder-index;
-    in property <bool> show-reminder;
-    in property <bool> show-max-pushbacks;
+    in-out property <string> zone;
+    in property <[FeatureField]> fields;
     in property <bool> is-saving: false;
     in property <string> error-message: "";
 
-    callback add-event(string, int, int, string);
+    callback save-requested();
+    callback field-edited(string, string);
 
     BackScope {
         back => {
-            root.close();
+            if (!form.back()) {
+                root.close();
+            }
             true
         }
 
-        // Backdrop dimming the main window behind the popup
         Rectangle {
-            background: #000000.transparentize(0.45);
+            background: Theme.background;
 
-            ScrollView {
+            // Keeps clicks from reaching the app behind.
+            TouchArea { }
+
+            form := EntryForm {
                 width: 100%;
                 height: 100%;
+                top-inset: root.top-inset;
+                bottom-inset: root.bottom-inset;
+                closable: true;
+                busy-label: "Adding...";
+                event-title <=> root.event-title;
+                event-location <=> root.event-location;
+                event-date <=> root.event-date;
+                viewed-date: root.viewed-date;
+                all-day <=> root.all-day;
+                start-minutes <=> root.start-minutes;
+                end-minutes <=> root.end-minutes;
+                end-chosen <=> root.end-chosen;
+                zone <=> root.zone;
+                fields: root.fields;
+                is-saving: root.is-saving;
+                error-message: root.error-message;
 
-                VerticalLayout {
-                    alignment: center;
-                    padding: 20px;
-
-                    HorizontalLayout {
-                        alignment: center;
-
-                        QuickAddPanel {
-                            max-width: 400px;
-                            horizontal-stretch: 1;
-                            closable: true;
-                            show-max-pushbacks: root.show-max-pushbacks;
-                            show-reminder: root.show-reminder;
-                            event-max-pushbacks <=> root.event-max-pushbacks;
-                            reminder-index <=> root.reminder-index;
-                            event-title <=> root.event-title;
-                            event-date <=> root.event-date;
-                            viewed-date: root.viewed-date;
-                            viewed-label: root.viewed-label;
-                            start-minutes <=> root.start-minutes;
-                            end-minutes <=> root.end-minutes;
-                            end-chosen <=> root.end-chosen;
-                            event-location <=> root.event-location;
-                            is-saving: root.is-saving;
-                            error-message: root.error-message;
-
-                            add-event(title, start, end, location) => {
-                                root.add-event(title, start, end, location);
-                            }
-                            close-requested => {
-                                root.close();
-                            }
-                        }
-                    }
-                }
+                save-requested => { root.save-requested(); }
+                close-requested => { root.close(); }
+                field-edited(key, value) => { root.field-edited(key, value); }
             }
         }
     }

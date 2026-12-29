@@ -1,6 +1,5 @@
 #include "entry.h"
 
-#include "components/reminder_choice.h"
 #include "components/schedule/local_time.h"
 
 #include <algorithm>
@@ -14,20 +13,23 @@ namespace {
 using scheduler::schedule_handler::ScheduleEntry;
 using scheduler::schedule_handler::ScheduleError;
 
-std::tm local_tm_of(std::int64_t epoch) {
-    return to_local_tm(static_cast<std::time_t>(epoch));
-}
-
-int minutes_of(std::int64_t epoch) {
-    const std::tm tm = local_tm_of(epoch);
-    return tm.tm_hour * 60 + tm.tm_min;
-}
-
 }
 
 EntryController::EntryController(slint::ComponentHandle<AppWindow> ui, scheduler::schedule_handler::ScheduleService& schedule_service,
-    ScheduleController& schedule, ConfirmController& confirm, const scheduler::settings::SettingsService& settings)
-    : ui_(ui), schedule_service_(schedule_service), schedule_(schedule), confirm_(confirm), settings_(settings) {
+    ScheduleController& schedule, ConfirmController& confirm, scheduler::settings::SettingsService& settings,
+    const scheduler::features::EntryFormFeatures& features)
+    : ui_(ui), schedule_service_(schedule_service), schedule_(schedule), confirm_(confirm),
+      fields_(features, settings, true) {
+
+    ui->set_edit_fields(fields_.model());
+    ui->on_edit_field_edited([this](slint::SharedString key, slint::SharedString value) {
+        fields_.set_value(std::string(key), std::string(value));
+    });
+    for (const auto& feature : features) {
+        if (!feature->setting().empty()) {
+            settings.on_change(feature->setting(), [this](bool) { fields_.rebuild(); });
+        }
+    }
 
     ui->on_entry_open_requested([this](slint::SharedString id) {
         open(std::string(id));
@@ -38,10 +40,6 @@ EntryController::EntryController(slint::ComponentHandle<AppWindow> ui, scheduler
     ui->on_entry_delete_requested([this]() {
         ask_delete();
     });
-}
-
-int EntryController::saved_reminder_index() const {
-    return reminder_index(reminder_.read(base_).value_or(scheduler::features::Reminder{}).minutes);
 }
 
 void EntryController::open(const std::string& schedule_id) {
@@ -64,23 +62,26 @@ void EntryController::fill_form() {
     if (!ui) {
         return;
     }
-    const std::tm start = local_tm_of(base_.start_epoch);
+    const auto times = scheduler::features::read_times(base_);
+    const auto start = scheduler::timezones::date_of(times.day);
     auto date = (*ui)->get_edit_date();
-    date.year = start.tm_year + 1900;
-    date.month = start.tm_mon + 1;
-    date.day = start.tm_mday;
+    date.year = start.year;
+    date.month = start.month;
+    date.day = start.day;
 
     (*ui)->set_edit_title(slint::SharedString(base_.title));
     (*ui)->set_edit_date(date);
-    (*ui)->set_edit_start(minutes_of(base_.start_epoch));
-    (*ui)->set_edit_end(minutes_of(base_.end_epoch));
+    (*ui)->set_edit_all_day(times.info.all_day);
+    // An all-day event has no times to show if it is made a timed one.
+    (*ui)->set_edit_start(times.info.all_day ? -1 : times.start_minutes);
+    (*ui)->set_edit_end(times.info.all_day ? -1 : times.end_minutes);
+    (*ui)->set_edit_zone(slint::SharedString(times.info.zone));
     (*ui)->set_edit_location(slint::SharedString(base_.description));
-    (*ui)->set_edit_reminder(saved_reminder_index());
+    fields_.load(base_);
 
-    const std::int64_t span = day_of(base_.end_epoch) - day_of(base_.start_epoch);
     std::string hint;
-    if (span > 0) {
-        hint = "Ends " + std::to_string(span) + (span == 1 ? " day" : " days") + " after it starts.";
+    if (times.span_days > 0) {
+        hint = "Ends " + std::to_string(times.span_days) + (times.span_days == 1 ? " day" : " days") + " after it starts.";
     }
     (*ui)->set_edit_hint(slint::SharedString(hint));
 }
@@ -93,47 +94,49 @@ void EntryController::save() {
     (*ui)->set_edit_error("");
 
     const auto date = (*ui)->get_edit_date();
-    const int start_minutes = (*ui)->get_edit_start();
-    const int end_minutes = (*ui)->get_edit_end();
-    const std::int64_t old_day = day_of(base_.start_epoch);
-    const std::int64_t day = day_offset_of(date.year, date.month, date.day);
-    const std::int64_t end_day = day + (day_of(base_.end_epoch) - old_day);
+    const auto saved = scheduler::features::read_times(base_);
+    scheduler::features::EntryTimes times = saved;
+    times.info.all_day = (*ui)->get_edit_all_day();
+    times.info.zone = std::string((*ui)->get_edit_zone());
+    times.day = scheduler::timezones::day_number({date.year, date.month, date.day});
+    times.start_minutes = (*ui)->get_edit_start();
+    times.end_minutes = (*ui)->get_edit_end();
+    if (times.info.all_day) {
+        times.span_days = 0;
+    }
 
     ScheduleEntry updated = base_;
     updated.title = std::string((*ui)->get_edit_title());
     updated.description = std::string((*ui)->get_edit_location());
-    // An untouched time keeps its exact value, seconds included.
-    const bool start_changed = day != old_day || start_minutes != minutes_of(base_.start_epoch);
-    const bool end_changed = day != old_day || end_minutes != minutes_of(base_.end_epoch);
-    if (start_changed) {
-        updated.start_epoch = compute_local_epoch(day, start_minutes / 60, start_minutes % 60);
+    // Untouched times keep their exact values, seconds included.
+    const bool times_changed = times.info.all_day != saved.info.all_day || times.info.zone != saved.info.zone
+        || times.day != saved.day
+        || (!times.info.all_day && (times.start_minutes != saved.start_minutes || times.end_minutes != saved.end_minutes));
+    if (times_changed) {
+        if (!scheduler::features::write_times(updated, times)) {
+            (*ui)->set_edit_error("The time couldn't be saved.");
+            return;
+        }
+        if (updated.end_epoch <= updated.start_epoch) {
+            (*ui)->set_edit_error("The end time must be after the start time.");
+            return;
+        }
     }
-    if (end_changed) {
-        updated.end_epoch = compute_local_epoch(end_day, end_minutes / 60, end_minutes % 60);
-    }
-    if ((start_changed || end_changed) && updated.end_epoch <= updated.start_epoch) {
-        (*ui)->set_edit_error("The end time must be after the start time.");
+
+    if (const auto error = fields_.apply_changes(updated, base_)) {
+        (*ui)->set_edit_error(slint::SharedString(*error));
         return;
     }
 
+    // Days of this device's calendar, which the agenda goes by.
+    const std::int64_t old_day = day_of(scheduler::features::local_span(base_).start);
+    const std::int64_t day = day_of(scheduler::features::local_span(updated).start);
     // Moving to a later day is a push back, and is held to the same limit.
-    if (day > old_day && settings_.get(scheduler::features::kPushBackSetting)) {
-        if (push_back_.read(base_).value_or(scheduler::features::PushBack{}).limit_reached()) {
-            (*ui)->set_edit_error("This event can't be pushed back any more.");
+    if (day > old_day) {
+        if (const auto error = fields_.moved(updated, base_.start_epoch)) {
+            (*ui)->set_edit_error(slint::SharedString(*error));
             return;
         }
-        if (!push_back_.record_push(updated, base_.start_epoch)) {
-            (*ui)->set_edit_error("The push back couldn't be recorded, so the event was not saved.");
-            return;
-        }
-    }
-
-    // An untouched choice leaves misc_data exactly as it was.
-    const int reminder = (*ui)->get_edit_reminder();
-    if (settings_.get(scheduler::features::kRemindersSetting) && reminder != saved_reminder_index()
-        && !reminder_.write(updated, {kReminderMinutes.at(reminder)})) {
-        (*ui)->set_edit_error("The reminder couldn't be saved.");
-        return;
     }
 
     (*ui)->set_is_entry_deleting(false);

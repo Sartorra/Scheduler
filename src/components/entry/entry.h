@@ -2,9 +2,9 @@
 
 #include "app-window.h"
 #include "components/confirm/confirm.h"
+#include "components/entry_form/feature_fields.h"
 #include "components/schedule/schedule.h"
-#include "features/push_back.h"
-#include "features/reminder.h"
+#include "features/entry_time.h"
 #include "schedule_handler/schedule_service.h"
 #include "settings/settings_service.h"
 
@@ -14,9 +14,9 @@
 namespace scheduler::components {
 
 /// Drives the popup that edits or deletes one schedule entry. Network calls run
-/// off the UI thread. `misc_data` is sent back as it was read, except that
-/// moving to a later day is counted as a push back (and refused at the entry's limit) while Push
-/// Back is on. If the entry
+/// off the UI thread. `misc_data` is sent back as it was read, except for the
+/// fields the user changed and what the features do when an entry moves to a
+/// later day. If the entry
 /// changed on the server, the user is asked whether to reload it, and nothing is
 /// overwritten until they press Save or Delete again.
 class EntryController {
@@ -25,26 +25,25 @@ class EntryController {
         /// @param schedule_service Service used to change entries; must outlive this controller.
         /// @param schedule Agenda to read entries from and refresh; must outlive this controller.
         /// @param confirm Prompt used before deleting or reloading; must outlive this controller.
-        /// @param settings Holds Reminders and Push Back, which must already be added; must outlive this controller.
+        /// @param settings Holds the features' settings, which must already be added; must outlive this controller.
+        /// @param features The edit form's features; must outlive this controller.
         EntryController(slint::ComponentHandle<AppWindow> ui, scheduler::schedule_handler::ScheduleService& schedule_service,
             ScheduleController& schedule, ConfirmController& confirm,
-            const scheduler::settings::SettingsService& settings);
+            scheduler::settings::SettingsService& settings,
+            const scheduler::features::EntryFormFeatures& features);
 
     private:
         slint::ComponentWeakHandle<AppWindow> ui_;
         scheduler::schedule_handler::ScheduleService& schedule_service_;
         ScheduleController& schedule_;
         ConfirmController& confirm_;
-        const scheduler::settings::SettingsService& settings_;
-        scheduler::features::PushBackFeature push_back_;
-        scheduler::features::ReminderFeature reminder_;
+        /// The edit form's feature fields.
+        FeatureFields fields_;
         /// The entry as last read from the server.
         scheduler::schedule_handler::ScheduleEntry base_;
         /// Counts openings of the popup, so late replies for an earlier one are recognised.
         std::uint64_t session_ = 0;
 
-        /// @return The Reminder box item that shows the entry as last read.
-        int saved_reminder_index() const;
         void open(const std::string& schedule_id);
         void fill_form();
         void save();

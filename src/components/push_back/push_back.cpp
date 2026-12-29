@@ -1,6 +1,7 @@
 #include "push_back.h"
 
 #include "components/schedule/local_time.h"
+#include "features/entry_time.h"
 
 #include <iostream>
 #include <thread>
@@ -11,12 +12,6 @@ namespace {
 
 using scheduler::schedule_handler::ScheduleEntry;
 
-// The same wall-clock time, seconds included, on another day.
-std::int64_t on_day(std::int64_t epoch, std::int64_t day) {
-    const std::tm tm = to_local_tm(static_cast<std::time_t>(epoch));
-    return compute_local_epoch(day, tm.tm_hour, tm.tm_min) + tm.tm_sec;
-}
-
 }
 
 PushBackController::PushBackController(slint::ComponentHandle<AppWindow> ui,
@@ -25,7 +20,7 @@ PushBackController::PushBackController(slint::ComponentHandle<AppWindow> ui,
 
     ui->on_push_next_day_requested([this](slint::SharedString id) {
         if (const auto entry = schedule_.shown_entry(std::string(id))) {
-            push(entry->schedule_id, day_of(entry->start_epoch) + 1);
+            push(entry->schedule_id, day_of(scheduler::features::local_span(*entry).start) + 1);
         }
     });
     ui->on_push_date_requested([this](slint::SharedString id) {
@@ -43,7 +38,7 @@ void PushBackController::pick_date(const std::string& schedule_id) {
         return;
     }
     const std::tm next = to_local_tm(static_cast<std::time_t>(
-        compute_local_epoch(day_of(entry->start_epoch) + 1, 12, 0)));
+        compute_local_epoch(day_of(scheduler::features::local_span(*entry).start) + 1, 12, 0)));
     auto date = (*ui)->get_push_date();
     date.year = next.tm_year + 1900;
     date.month = next.tm_mon + 1;
@@ -70,18 +65,14 @@ void PushBackController::push(const std::string& schedule_id, std::int64_t day) 
     if (push_back_.read(*entry).value_or(scheduler::features::PushBack{}).limit_reached()) {
         return fail("This event can't be pushed back any more.");
     }
-    const std::int64_t old_day = day_of(entry->start_epoch);
+    const std::int64_t old_day = day_of(scheduler::features::local_span(*entry).start);
     if (day <= old_day) {
         return fail("Pick a date after the one the event is on.");
     }
 
     ScheduleEntry updated = *entry;
-    updated.start_epoch = on_day(entry->start_epoch, day);
-    updated.end_epoch = on_day(entry->end_epoch, day + (day_of(entry->end_epoch) - old_day));
-    // A clock change on the new day could put the end before the start.
-    if (updated.end_epoch < updated.start_epoch) {
-        updated.end_epoch = updated.start_epoch + (entry->end_epoch - entry->start_epoch);
-    }
+    // The move is counted in the viewer's days and made in the event's zone.
+    scheduler::features::move_to_day(updated, scheduler::features::read_times(*entry).day + (day - old_day));
     if (!push_back_.record_push(updated, entry->start_epoch)) {
         return fail("The push back couldn't be recorded, so the event was not moved.");
     }
