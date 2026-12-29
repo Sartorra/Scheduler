@@ -88,6 +88,9 @@ cd android
 gradle installRelease
 ```
 
+To build the APK without installing it, which needs no device or emulator, run `gradle assembleRelease` instead.
+The APK is written to `android/build/outputs/apk/release/Scheduler-release.apk`.
+
 The APK is signed with the debug key, so it is for your own devices only.
 
 ## Server
