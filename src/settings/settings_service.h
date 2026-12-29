@@ -44,8 +44,8 @@ struct SettingsSyncResult {
     std::string error;
 };
 
-/// Keeps one account's settings in a file, and in step with /get_settings and
-/// /set_settings (see docs/HTTPAPI.md). It knows only the settings added to it,
+/// Keeps one account's settings in a file, and in step with /settings/get_settings and
+/// /settings/set_settings (see docs/API.md). It knows only the settings added to it,
 /// and leaves any other key it finds as it is. Safe to use from any thread,
 /// except as noted.
 class SettingsService {

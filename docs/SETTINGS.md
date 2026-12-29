@@ -110,7 +110,7 @@ A setting can have any number of listeners.
 `settings.json` (`release-settings.json` for a release build) holds one value for each setting that has been changed, by key.
 Signing out deletes it, and signing in to another account starts from the defaults.
 
-With Sync Settings on, shared settings go through `/get_settings` and `/set_settings` (see [HTTPAPI.md](HTTPAPI.md)), as one JSON object with the same keys.
+With Sync Settings on, shared settings go through `/settings/get_settings` and `/settings/set_settings` (see [API.md](API.md)), as one JSON object with the same keys.
 The server doesn't look inside it, so a new setting needs no server change.
 
 - A sync takes the server's values, unless a setting was changed on this device since the last upload. Then this device's values replace the server's.

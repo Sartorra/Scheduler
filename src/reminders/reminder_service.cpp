@@ -19,6 +19,20 @@ constexpr std::int64_t kHorizonSeconds = 30 * kDaySeconds;
 // Android allows an app 500 alarms.
 constexpr std::size_t kMaxReminders = 200;
 constexpr auto kRefreshInterval = std::chrono::minutes(15);
+// Windows refuses a notification over about 5 KB, and only a few lines are shown anyway.
+constexpr std::size_t kMaxTitleCharacters = 200;
+
+// Cuts between characters, never inside a UTF-8 sequence.
+std::string shortened(const std::string& title) {
+    std::size_t characters = 0;
+    for (std::size_t i = 0; i < title.size(); ++i) {
+        const bool starts_character = (static_cast<unsigned char>(title[i]) & 0xC0) != 0x80;
+        if (starts_character && ++characters > kMaxTitleCharacters) {
+            return title.substr(0, i) + "\u2026";
+        }
+    }
+    return title;
+}
 
 std::string starts_text(std::int64_t start_epoch, bool all_day) {
     const std::tm tm = scheduler::components::to_local_tm(static_cast<std::time_t>(start_epoch));
@@ -45,7 +59,7 @@ std::vector<Notification> plan_reminders(
             continue;
         }
         planned.push_back({entry.schedule_id, fire_at,
-            entry.unreadable ? std::string("Upcoming event") : entry.title, starts_text(start, scheduler::features::time_info(entry).all_day)});
+            entry.unreadable ? std::string("Upcoming event") : shortened(entry.title), starts_text(start, scheduler::features::time_info(entry).all_day)});
     }
     std::sort(planned.begin(), planned.end(), [](const Notification& a, const Notification& b) {
         return a.fire_at < b.fire_at;

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include "crypto/e2e.h"
@@ -104,7 +105,7 @@ RegisterResult AuthService::register_account(const std::string& username, const 
         {"password", scheduler::crypto::derive_login_secret(username, password)},
     };
 
-    const net::HttpsResponse response = http_.post_json(build_url("/register"), request_body.dump(), {});
+    const net::HttpsResponse response = http_.post_json(build_url("/account/register"), request_body.dump(), {});
 
     if(!response.error.empty()) {
         result.error = make_network_error(response.error);
@@ -148,7 +149,7 @@ LoginResult AuthService::login(const std::string& username, const std::string& p
         {"password", scheduler::crypto::derive_login_secret(username, password)},
     };
 
-    const net::HttpsResponse response = http_.post_json(build_url("/login"), request_body.dump(), {});
+    const net::HttpsResponse response = http_.post_json(build_url("/account/login"), request_body.dump(), {});
 
     if(!response.error.empty()) {
         result.error = make_network_error(response.error);
@@ -266,11 +267,19 @@ HealthResult AuthService::check_session() {
 }
 
 void AuthService::logout() {
+    net::HttpsOptions options;
     {
         std::lock_guard<std::mutex> lock(mutex_);
+        options.bearer_token = session_.token;
         reset_session_locked();
     }
     clear_session_file();
+
+    if(!options.bearer_token.empty()) {
+        std::thread([url = build_url("/account/logout"), options] {
+            net::HttpsClient().post_json(url, "{}", options);
+        }).detach();
+    }
 }
 
 void AuthService::reset_session_locked() {

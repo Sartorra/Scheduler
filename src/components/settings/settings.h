@@ -20,8 +20,8 @@ namespace scheduler::components {
 ///
 /// Also handles `logout-requested`: clears the stored session and settings,
 /// deletes what was saved for unlocking, empties the agenda, dismisses any
-/// pending yes/no prompt and cancels the reminders. Logout is local-only (no
-/// server round trip), so it runs directly on the UI thread.
+/// pending yes/no prompt and cancels the reminders. It runs on the UI thread;
+/// ending the server's session doesn't block it.
 class SettingsController {
     public:
         /// @param ui UI handle whose settings callbacks are wired up.

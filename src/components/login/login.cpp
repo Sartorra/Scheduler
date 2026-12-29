@@ -61,7 +61,7 @@ LoginController::LoginController(slint::ComponentHandle<AppWindow> ui, scheduler
                 return;
             }
 
-            // /register does not log the user in, so chain straight into login with the
+            // /account/register does not log the user in, so chain straight into login with the
             // same credentials to leave the user signed in without retyping anything.
             auto login_result = auth_service_.login(username, password, remember_me);
 

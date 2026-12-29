@@ -76,6 +76,8 @@ class AuthService {
         RegisterResult register_account(const std::string& username, const std::string& password) const;
         LoginResult login(const std::string& username, const std::string& password, bool remember_me);
         HealthResult check_session();
+        /// Forgets the session on this device at once, and asks the server to end it
+        /// in the background. If that request fails, the token lasts until it expires.
         void logout();
 
         bool is_authenticated() const;

@@ -101,7 +101,7 @@ The APK is signed with the debug key, so it is for your own devices only.
 ## Server
 
 The app talks to a schedule sync server, which is not part of this repository.
-Its API is described in [docs/HTTPAPI.md](docs/HTTPAPI.md).
+Its API is described in [docs/API.md](docs/API.md).
 
 ## Built with
 

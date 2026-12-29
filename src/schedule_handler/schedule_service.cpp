@@ -18,10 +18,10 @@ namespace {
 // A mismatched range this long or shorter is downloaded instead of halved.
 constexpr std::int64_t kLeafSeconds = 7 * 24 * 60 * 60;
 
-// The server takes 8192 bytes per request, headers included.
-constexpr std::size_t kMaxBodyBytes = 7680;
+// The server takes 65536 bytes per request, headers included.
+constexpr std::size_t kMaxBodyBytes = 65024;
 
-// The most entries /get_schedule returns in one page.
+// The most entries /schedule/get_schedule returns in one page.
 constexpr int kPageLimit = 500;
 
 
@@ -343,7 +343,7 @@ CreateScheduleResult ScheduleService::create_entry(
     net::HttpsOptions options;
     options.bearer_token = session.token;
 
-    const net::HttpsResponse response = http_.post_json(build_url("/create_schedule"), payload, options);
+    const net::HttpsResponse response = http_.post_json(build_url("/schedule/create_schedule"), payload, options);
 
     if(!response.error.empty()) {
         result.error = make_network_error(response.error);
@@ -408,7 +408,7 @@ UpdateScheduleResult ScheduleService::update_entry(const ScheduleEntry& entry) c
     net::HttpsOptions options;
     options.bearer_token = session.token;
 
-    const net::HttpsResponse response = http_.post_json(build_url("/change_schedule"), payload, options);
+    const net::HttpsResponse response = http_.post_json(build_url("/schedule/change_schedule"), payload, options);
 
     if(!response.error.empty()) {
         result.error = make_network_error(response.error);
@@ -444,7 +444,7 @@ DeleteScheduleResult ScheduleService::delete_entry(const std::string& schedule_i
     net::HttpsOptions options;
     options.bearer_token = auth_service_.current_session().token;
 
-    const net::HttpsResponse response = http_.post_json(build_url("/delete_schedule"), request_body.dump(), options);
+    const net::HttpsResponse response = http_.post_json(build_url("/schedule/delete_schedule"), request_body.dump(), options);
 
     if(!response.error.empty()) {
         result.error = make_network_error(response.error);
@@ -499,7 +499,7 @@ GetScheduleResult ScheduleService::fetch_entries(
     // successful result to be the whole window.
     std::vector<ScheduleEntry> entries;
     while(true) {
-        const net::HttpsResponse response = http_.post_json(build_url("/get_schedule"), request_body.dump(), options);
+        const net::HttpsResponse response = http_.post_json(build_url("/schedule/get_schedule"), request_body.dump(), options);
 
         if(!response.error.empty()) {
             result.error = make_network_error(response.error);
@@ -616,7 +616,7 @@ void ScheduleService::convert_to_pin(const scheduler::auth::AuthSession& session
             finished = false;
             continue;
         }
-        const net::HttpsResponse response = http_.post_json(build_url("/change_schedule"), request_body.dump(), options);
+        const net::HttpsResponse response = http_.post_json(build_url("/schedule/change_schedule"), request_body.dump(), options);
         // A deleted event (404) needs nothing more.
         if(!response.error.empty() || (response.status_code != 200 && response.status_code != 404)) {
             finished = false;
@@ -669,7 +669,7 @@ bool ScheduleService::sync_range(std::int64_t start_epoch, std::int64_t end_epoc
     net::HttpsOptions options;
     options.bearer_token = auth_service_.current_session().token;
 
-    const net::HttpsResponse response = http_.post_json(build_url("/check_schedule"), request_body.dump(), options);
+    const net::HttpsResponse response = http_.post_json(build_url("/schedule/check_schedule"), request_body.dump(), options);
 
     if(!response.error.empty()) {
         error_out = make_network_error(response.error);

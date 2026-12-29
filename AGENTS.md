@@ -45,7 +45,7 @@ When no installed Slint is found, CMake builds it from source, which needs Rust.
 The build configuration picks the server: Debug (or no build type) or Release.
 The CMake cache variables `SCHEDULER_DEV_SERVER_URL` and `SCHEDULER_RELEASE_SERVER_URL` set the two addresses.
 Release builds prefix their saved files with `release-`.
-The API is described in `docs/HTTPAPI.md`.
+The API is described in `docs/API.md`.
 
 ## Reminders
 

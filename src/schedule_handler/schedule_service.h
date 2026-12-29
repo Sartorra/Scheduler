@@ -95,18 +95,18 @@ struct KeySurvey {
     int neither = 0;
 };
 
-/// Computes the checksum /check_schedule expects for a set of entries (see
-/// "Computing the hash yourself" in docs/HTTPAPI.md).
+/// Computes the checksum /schedule/check_schedule expects for a set of entries (see
+/// "Computing the hash yourself" in docs/API.md).
 /// @param entries The entries of one window, in any order.
 /// @param user_id Id of the user who owns them.
 /// @return 64 lowercase hex characters.
 std::string compute_schedule_sha256(const std::vector<ScheduleEntry>& entries, std::int64_t user_id);
 
-/// Talks to the server's /create_schedule, /change_schedule, /delete_schedule,
-/// /get_schedule and /check_schedule routes (see docs/HTTPAPI.md). Pulls the bearer token from an AuthService
+/// Talks to the server's /schedule/create_schedule, /schedule/change_schedule, /schedule/delete_schedule,
+/// /schedule/get_schedule and /schedule/check_schedule routes (see docs/API.md). Pulls the bearer token from an AuthService
 /// on every call rather than owning any auth state itself, and keeps an
 /// on-disk copy of the entries it has seen, which it keeps current with the
-/// check-then-fetch sync protocol documented for /check_schedule.
+/// check-then-fetch sync protocol documented for /schedule/check_schedule.
 ///
 /// Title, description and misc_data are encrypted before they are sent and
 /// decrypted on the way out, with the session's key. The cache, in memory and
@@ -161,7 +161,7 @@ class ScheduleService {
         /// Brings the local copy up to date around a time window. Works on
         /// calendar half-years (UTC): one never fetched before is downloaded
         /// whole. Otherwise the hash of the local entries goes to
-        /// /check_schedule, and a range that doesn't match is halved and checked
+        /// /schedule/check_schedule, and a range that doesn't match is halved and checked
         /// again until it is at most a week long, which is then downloaded.
         /// Concurrent calls run one at a time. While the session is `converting`,
         /// events saved without a PIN are first encrypted with its key.

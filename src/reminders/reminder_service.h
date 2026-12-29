@@ -18,6 +18,7 @@ namespace scheduler::reminders {
 /// @param now Unix seconds.
 /// @return The reminders that come due in the 30 days after `now`, soonest first,
 ///         at most 200. An entry that couldn't be decrypted is titled "Upcoming event".
+///         Titles over 200 characters are cut short.
 std::vector<Notification> plan_reminders(
     const std::vector<scheduler::schedule_handler::ScheduleEntry>& entries, std::int64_t now);
 
