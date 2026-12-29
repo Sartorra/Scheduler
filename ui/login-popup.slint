@@ -67,8 +67,9 @@ export component LoginPopup inherits PopupWindow {
 
                         // Responsive Login Card
                         Rectangle {
+                            // The centred layout gives the preferred width, or less on a narrow window.
+                            preferred-width: 400px;
                             max-width: 400px;
-                            horizontal-stretch: 1;
                             background: Theme.card-background;
                             border-radius: 12px;
                             border-width: 1px;
