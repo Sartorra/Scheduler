@@ -81,6 +81,9 @@ You also need [Android Studio](https://developer.android.com/studio) with the SD
 rustup target add aarch64-linux-android x86_64-linux-android
 ```
 
+Build with JDK 21, by pointing `JAVA_HOME` at it.
+Release builds fail on JDK 25, which recent versions of Android Studio bundle.
+
 Set `ANDROID_HOME` and `ANDROID_NDK_ROOT`, connect a device or start an emulator, then run:
 
 ```sh
