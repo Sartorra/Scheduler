@@ -127,6 +127,15 @@ target_compile_definitions(scheduler PRIVATE
     SCHEDULER_DATA_PREFIX="$<${is_release}:release->"
 )
 
+# A Windows release build opens no console window; a Debug build keeps it for the logs.
+if(WIN32)
+    set_target_properties(scheduler PROPERTIES WIN32_EXECUTABLE "${is_release}")
+    if(MSVC)
+        # A GUI program is otherwise expected to start at WinMain.
+        target_link_options(scheduler PRIVATE "$<${is_release}:/ENTRY:mainCRTStartup>")
+    endif()
+endif()
+
 target_link_libraries(scheduler PRIVATE
     Slint::Slint
     CURL::libcurl
