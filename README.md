@@ -20,6 +20,7 @@ It is written in C++20 with a [Slint](https://slint.dev) user interface, and syn
   A PIN can be added later in Settings.
 - A Settings screen, behind the cog wheel: Sync now, the PIN, signing out, and switches, on a page for each category.
   Sync now, the PIN, Sync Settings and signing out are on the **Account** page.
+  The cog is there when signed out too; the **Account** page then only offers **Sign In**.
   - **Auto Sync** (on by default) checks the server when the app opens, when you change day, and every 15 minutes while it runs.
     Off, you see the copy saved on the device until you tap Sync now; your own changes are still synced.
   - **Reminders** (on by default) sends reminder notifications. Off cancels the pending ones and hides the reminder choice.

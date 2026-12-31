@@ -36,6 +36,7 @@ export component SettingsPopup inherits PopupWindow {
     // Phones draw their system bars over the window.
     in property <length> top-inset;
     in property <length> bottom-inset;
+    in property <bool> is-authenticated;
     in property <string> username;
     in property <bool> is-syncing;
     in property <bool> no-pin;
@@ -48,6 +49,7 @@ export component SettingsPopup inherits PopupWindow {
     callback sync-settings-toggled(bool);
     callback logout-requested();
     callback reenter-pin-requested();
+    callback sign-in-requested();
 
     // The category that is open, or empty for the list of them.
     property <string> page;
@@ -146,7 +148,19 @@ export component SettingsPopup inherits PopupWindow {
                                 }
                             }
 
-                            if root.page == "Account": VerticalLayout {
+                            // Everything on the Account page needs an account.
+                            if root.page == "Account" && !root.is-authenticated: Button {
+                                text: "Sign In";
+                                primary: true;
+                                min-height: 44px;
+                                clicked => {
+                                    // Asked first: nothing runs here once the popup has closed.
+                                    root.sign-in-requested();
+                                    root.close();
+                                }
+                            }
+
+                            if root.page == "Account" && root.is-authenticated: VerticalLayout {
                                 spacing: 16px;
 
                                 Text {
@@ -167,8 +181,9 @@ export component SettingsPopup inherits PopupWindow {
                                     text: root.no-pin ? "Set a PIN" : "Re-enter PIN";
                                     min-height: 44px;
                                     clicked => {
-                                        root.close();
+                                        // Asked first, as for Sign In above.
                                         root.reenter-pin-requested();
+                                        root.close();
                                     }
                                 }
 
