@@ -1,25 +1,24 @@
 #include "app-window.h"
 #include "private/slint_item_tree.h"
 
-#include "auth/auth_service.h"
+#include "background/services.h"
+#include "background/sync.h"
+#ifdef __ANDROID__
+#include "background/setting.h"
+#endif
 #include "components/confirm/confirm.h"
 #include "components/entry/entry.h"
 #include "components/login/login.h"
 #include "components/pin/pin.h"
 #include "components/push_back/push_back.h"
-#include "components/schedule/auto_sync.h"
 #include "components/schedule/schedule.h"
 #include "components/settings/settings.h"
 #include "components/theme/theme.h"
 #include "features/entry_form_feature.h"
-#include "features/push_back.h"
 #include "features/reminder.h"
 #include "net/https_client.h"
 #include "reminders/reminder_service.h"
-#include "schedule_handler/schedule_service.h"
-#include "settings/settings_service.h"
 #include "time/time_zone.h"
-#include "vault/key_store.h"
 
 #include <curl/curl.h>
 #ifdef __ANDROID__
@@ -85,13 +84,6 @@ void offer_time_zones(const slint::ComponentHandle<AppWindow>& ui) {
     });
 }
 
-// Where to keep a file the app writes. On Android, MainActivity names the app's private directory.
-std::string data_path(const std::string& name) {
-    const char *directory = std::getenv("SCHEDULER_DATA_DIR");
-    const std::string file = SCHEDULER_DATA_PREFIX + name;
-    return directory ? std::string(directory) + "/" + file : file;
-}
-
 } // namespace
 
 #ifdef __ANDROID__
@@ -105,19 +97,20 @@ int main(int argc, char **argv)
     (void)argv;
 #endif
 
-    curl_global_init(CURL_GLOBAL_DEFAULT);
+    // Held until the services are up; a background sync may be using the files.
+    scheduler::background::DataLock data_lock;
+    scheduler::background::Services services;
+    auto& auth_service = services.auth;
+    auto& key_store = services.keys;
+    auto& schedule_service = services.schedule;
+    auto& settings_service = services.settings;
 
     slint::ComponentHandle<AppWindow> ui = AppWindow::create();
     scheduler::components::apply_system_colors(ui);
     check_server_health(std::string(SCHEDULER_SERVER_URL) + "/health");
 
-    scheduler::auth::AuthService auth_service(SCHEDULER_SERVER_URL, data_path("session.json"));
     scheduler::components::LoginController login_controller(ui, auth_service);
     scheduler::components::ConfirmController confirm_controller(ui);
-    scheduler::vault::KeyStore key_store(data_path("key.json"));
-    scheduler::schedule_handler::ScheduleService schedule_service(SCHEDULER_SERVER_URL, auth_service, data_path("schedule_cache.json"));
-    schedule_service.load_persisted_cache();
-    schedule_service.on_converted([&key_store](const std::string& username) { key_store.finish_converting(username); });
     scheduler::components::PinController pin_controller(ui, auth_service, key_store, schedule_service);
     if (auth_service.load_persisted_session()) {
         pin_controller.restore();
@@ -127,22 +120,18 @@ int main(int argc, char **argv)
         ui->set_current_username(slint::SharedString(auth_service.current_session().username));
     }
 #ifdef __ANDROID__
-    // MainActivity reads this name; only one build is installed at a time.
-    const std::string reminders_path = std::string(std::getenv("SCHEDULER_DATA_DIR")) + "/reminders.json";
-#else
-    const std::string reminders_path = data_path("reminders.json");
+    const auto write_job = [&settings_service](bool) { scheduler::background::write_background_sync(settings_service); };
+    write_job(false);
+    settings_service.on_change(scheduler::background::kBackgroundSyncSetting, write_job);
+    settings_service.on_change(scheduler::background::kBackgroundIntervalSetting, write_job);
 #endif
-    scheduler::settings::SettingsService settings_service(SCHEDULER_SERVER_URL, auth_service, data_path("settings.json"));
-    // Each feature adds its settings here, before anything reads them. See docs/SETTINGS.md.
-    scheduler::components::add_auto_sync_setting(settings_service);
-    scheduler::features::add_reminders_setting(settings_service);
-    scheduler::features::add_push_back_setting(settings_service);
     // The features of the add and edit form, in the order listed. See docs/FEATURES.md.
     scheduler::features::EntryFormFeatures form_features;
     form_features.push_back(std::make_unique<scheduler::features::ReminderFormFeature>());
     form_features.push_back(std::make_unique<scheduler::features::PushBackFormFeature>());
     offer_time_zones(ui);
-    scheduler::reminders::ReminderService reminder_service(auth_service, schedule_service, settings_service, reminders_path);
+    scheduler::reminders::ReminderService reminder_service(auth_service, schedule_service, settings_service,
+        scheduler::background::reminders_path());
     settings_service.on_change(scheduler::features::kRemindersSetting, [&reminder_service](bool) { reminder_service.refresh(); });
     scheduler::components::ScheduleController schedule_controller(ui, schedule_service, confirm_controller, settings_service,
         form_features);
@@ -154,10 +143,13 @@ int main(int argc, char **argv)
         settings_service, form_features);
     scheduler::components::PushBackController push_back_controller(ui, schedule_service, schedule_controller);
 
+    data_lock.app_running(reminder_service);
     ui->run();
+    data_lock.app_closing();
 
-    curl_global_cleanup();
 #ifndef __ANDROID__
+    // On Android a background sync can still follow.
+    curl_global_cleanup();
     return 0;
 #endif
 }

@@ -120,7 +120,7 @@ void PinController::submit() {
         slint::invoke_from_event_loop([this, key = std::move(key), survey, remember, setting, session]() {
             auto ui = ui_.lock();
             // Signed out, or signed in again, while the key was being made.
-            if (!ui || auth_service_.current_session().token != session.token) {
+            if (!ui || !auth_service_.same_session(session.token)) {
                 return;
             }
             if (setting) {
@@ -160,7 +160,7 @@ void PinController::skip() {
 
         slint::invoke_from_event_loop([this, key = std::move(key), survey, session]() {
             auto ui = ui_.lock();
-            if (!ui || auth_service_.current_session().token != session.token) {
+            if (!ui || !auth_service_.same_session(session.token)) {
                 return;
             }
             if (!survey) {

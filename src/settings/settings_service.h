@@ -13,7 +13,15 @@
 
 namespace scheduler::settings {
 
-/// One on/off setting, as the feature that owns it describes it. See docs/SETTINGS.md.
+/// One option of a setting that has several.
+struct SettingChoice {
+    /// What is saved and synced for it.
+    int value = 0;
+    /// Text on its button.
+    std::string label;
+};
+
+/// One setting, on/off or a choice, as the feature that owns it describes it. See docs/SETTINGS.md.
 struct SettingDefinition {
     /// Name it is saved and synced under. Unique, and never changed once released.
     /// `username`, `sync_settings` and `pending` are taken.
@@ -28,12 +36,24 @@ struct SettingDefinition {
     bool shared = true;
     /// Page of the Settings screen it is on. Not saved or synced.
     std::string category = "General";
+    /// Makes this a choice between these instead of a switch. `default_value` is
+    /// then not used.
+    std::vector<SettingChoice> choices;
+    /// Value of the choice picked until the user picks one.
+    int default_choice = 0;
+    /// Keys of the switches this has no effect without. The screen leaves it out
+    /// unless they are all on and shown.
+    std::vector<std::string> needs;
 };
 
 /// A definition and its value now.
 struct Setting {
     SettingDefinition definition;
     bool value = false;
+    /// The picked value of a choice.
+    int choice = 0;
+    /// False while a switch it needs is off.
+    bool shown = true;
 };
 
 struct SettingsSyncResult {
@@ -69,12 +89,20 @@ class SettingsService {
         /// @return True if the value changed.
         bool set(const std::string& key, bool value);
 
+        /// @return The picked value of an added choice. 0, and logged, for any other key.
+        int get_choice(const std::string& key) const;
+
+        /// Picks one of an added choice's values and saves it. Does not call the listeners.
+        /// @return True if the value changed. A value it doesn't offer is refused.
+        bool set_choice(const std::string& key, int value);
+
         /// @return Every added setting, grouped by category. Categories, and the
         ///         settings in each, are in the order first added.
         std::vector<Setting> list() const;
 
         /// @param listener Given the new value when the setting changes, by the
-        ///        user or from the server. UI thread only, as is notify().
+        ///        user or from the server. For a choice it is given false; read
+        ///        get_choice(). UI thread only, as is notify().
         void on_change(const std::string& key, std::function<void(bool)> listener);
 
         /// Calls the listeners of a setting with its value.
@@ -123,6 +151,10 @@ class SettingsService {
 
         const SettingDefinition* find_locked(const std::string& key) const;
         bool value_locked(const SettingDefinition& definition) const;
+        int choice_locked(const SettingDefinition& definition) const;
+        bool shown_locked(const SettingDefinition& definition) const;
+        /// The value as it is saved: a boolean, or a choice's number.
+        nlohmann::json saved_locked(const SettingDefinition& definition) const;
         /// Forgets every value. Returns the keys of the added settings that changed.
         std::vector<std::string> clear_values_locked();
         void save_locked() const;

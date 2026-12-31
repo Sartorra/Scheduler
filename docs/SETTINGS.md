@@ -1,6 +1,6 @@
 # Adding a setting
 
-A setting is an on/off switch on the Settings screen, such as Auto Sync.
+A setting is an on/off switch on the Settings screen, such as Auto Sync, or a choice between a few values, such as Background Sync Interval.
 The feature that uses it adds it to `scheduler::settings::SettingsService` (`src/settings/`), which saves it, syncs it and lists it on the screen.
 `SettingsService`, `SettingsController` and the `.slint` files need no changes.
 
@@ -38,7 +38,9 @@ The members of `SettingDefinition`, in order:
 | `detail` | Smaller text under it, saying what being on does |
 | `default_value` | Value until the user picks one; `false` if left out |
 | `shared` | Whether Sync Settings carries it to other devices; `true` if left out |
-| `category` | Page of the Settings screen it is on; `General` if left out |
+| `category` | Page of the Settings screen it is on; `General` if left out. `Account`'s are shown only when signed in |
+| `choices`, `default_choice` | Make it a choice instead of a switch; see [Other kinds of setting](#other-kinds-of-setting) |
+| `needs` | Keys of switches it has no effect without; it is hidden unless they are all on |
 
 Use `shared = false` for something that only makes sense on one device.
 
@@ -46,10 +48,10 @@ A header like this needs no `CMakeLists.txt` change.
 
 ## 2. Add it
 
-In `src/main.cpp`, include the header and call the function below the other settings:
+In `src/background/services.cpp`, include the header and call the function below the other settings:
 
 ```cpp
-scheduler::reminders::add_hide_times_setting(settings_service);
+scheduler::reminders::add_hide_times_setting(settings);
 ```
 
 Each `category` is a button on the Settings screen that opens a page with its switches. Account is always first.
@@ -120,8 +122,17 @@ The server doesn't look inside it, so a new setting needs no server change.
 
 ## Other kinds of setting
 
-Only on/off settings exist.
-A number or a choice needs its own value type in `SettingsService`, a field in `SettingItem` (`ui/types.slint`) and a widget in `ui/settings.slint`.
+A choice is a row of buttons. Give it `choices` (the number saved for each, and its label) and `default_choice`, after `category`:
+
+```cpp
+settings.add({kSnoozeSetting, "Snooze", "How long a snoozed reminder waits.", false, true, "Reminders",
+    {{5, "5 min"}, {10, "10 min"}}, 10});
+```
+
+Read it with `get_choice`, and change it with `set_choice`. Its listeners are given `false`, so read the value in them.
+Keep it to a few short labels, which have to fit side by side on a phone.
+
+Any other kind, such as free text, needs its own value type in `SettingsService`, a field in `SettingItem` (`ui/types.slint`) and a widget in `ui/settings.slint`.
 
 ## Check it
 

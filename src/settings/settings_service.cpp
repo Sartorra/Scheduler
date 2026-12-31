@@ -13,6 +13,18 @@ bool is_reserved(const std::string& key) {
     return key == "username" || key == "sync_settings" || key == "pending";
 }
 
+bool offers(const SettingDefinition& definition, const nlohmann::json& value) {
+    if (definition.choices.empty()) {
+        return value.is_boolean();
+    }
+    for (const auto& choice : definition.choices) {
+        if (value.is_number_integer() && value == choice.value) {
+            return true;
+        }
+    }
+    return false;
+}
+
 SettingsSyncResult failure(std::string message) {
     SettingsSyncResult result;
     result.success = false;
@@ -77,10 +89,36 @@ bool SettingsService::get(const std::string& key) const {
     return value_locked(*definition);
 }
 
+int SettingsService::get_choice(const std::string& key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const SettingDefinition* definition = find_locked(key);
+    if (!definition || definition->choices.empty()) {
+        std::cerr << "No such choice: " << key << std::endl;
+        return 0;
+    }
+    return choice_locked(*definition);
+}
+
+bool SettingsService::set_choice(const std::string& key, int value) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const SettingDefinition* definition = find_locked(key);
+    if (!definition || definition->choices.empty() || !offers(*definition, value)
+        || choice_locked(*definition) == value) {
+        return false;
+    }
+    values_[key] = value;
+    if (definition->shared) {
+        pending_ = sync_enabled_;
+        ++revision_;
+    }
+    save_locked();
+    return true;
+}
+
 bool SettingsService::set(const std::string& key, bool value) {
     std::lock_guard<std::mutex> lock(mutex_);
     const SettingDefinition* definition = find_locked(key);
-    if (!definition || value_locked(*definition) == value) {
+    if (!definition || !definition->choices.empty() || value_locked(*definition) == value) {
         return false;
     }
     values_[key] = value;
@@ -103,7 +141,8 @@ std::vector<Setting> SettingsService::list() const {
                 position = it + 1;
             }
         }
-        settings.insert(position, {definition, value_locked(definition)});
+        settings.insert(position,
+            {definition, value_locked(definition), choice_locked(definition), shown_locked(definition)});
     }
     return settings;
 }
@@ -160,6 +199,7 @@ std::vector<std::string> SettingsService::reset() {
 
 SettingsSyncResult SettingsService::sync() {
     std::lock_guard<std::mutex> syncing(sync_mutex_);
+    auth_service_.renew();
     const scheduler::auth::AuthSession session = auth_service_.current_session();
 
     std::uint64_t revision = 0;
@@ -189,7 +229,7 @@ SettingsSyncResult SettingsService::sync() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         // Changed here, or signed out, while the request was out.
-        if (revision != revision_ || auth_service_.current_session().token != session.token) {
+        if (revision != revision_ || !auth_service_.same_session(session.token)) {
             return {};
         }
         upload = pending_ || !body["settings"].is_object();
@@ -198,11 +238,11 @@ SettingsSyncResult SettingsService::sync() {
                 continue;
             }
             const auto theirs = merged.find(definition.key);
-            const bool has_theirs = theirs != merged.end() && theirs->is_boolean();
+            const bool has_theirs = theirs != merged.end() && offers(definition, *theirs);
             if (pending_ || !has_theirs) {
-                merged[definition.key] = value_locked(definition);
+                merged[definition.key] = saved_locked(definition);
                 upload = true;
-            } else if (theirs->get<bool>() != value_locked(definition)) {
+            } else if (*theirs != saved_locked(definition)) {
                 values_[definition.key] = *theirs;
                 result.changed.push_back(definition.key);
             }
@@ -245,10 +285,35 @@ bool SettingsService::value_locked(const SettingDefinition& definition) const {
     return found != values_.end() && found->is_boolean() ? found->get<bool>() : definition.default_value;
 }
 
+int SettingsService::choice_locked(const SettingDefinition& definition) const {
+    const auto found = values_.find(definition.key);
+    return found != values_.end() && !definition.choices.empty() && offers(definition, *found)
+        ? found->get<int>() : definition.default_choice;
+}
+
+bool SettingsService::shown_locked(const SettingDefinition& definition) const {
+    for (const auto& key : definition.needs) {
+        const SettingDefinition* needed = find_locked(key);
+        if (needed && (!value_locked(*needed) || !shown_locked(*needed))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+nlohmann::json SettingsService::saved_locked(const SettingDefinition& definition) const {
+    if (definition.choices.empty()) {
+        return value_locked(definition);
+    }
+    return choice_locked(definition);
+}
+
 std::vector<std::string> SettingsService::clear_values_locked() {
     std::vector<std::string> changed;
     for (const auto& definition : definitions_) {
-        if (value_locked(definition) != definition.default_value) {
+        const nlohmann::json initial = definition.choices.empty()
+            ? nlohmann::json(definition.default_value) : nlohmann::json(definition.default_choice);
+        if (saved_locked(definition) != initial) {
             changed.push_back(definition.key);
         }
     }

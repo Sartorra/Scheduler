@@ -104,6 +104,9 @@ set(scheduler_sources
     src/components/entry_form/feature_fields.cpp
     src/features/entry_time.cpp
     src/time/time_zone.cpp
+    src/android/jni.cpp
+    src/background/services.cpp
+    src/background/sync.cpp
     src/json/json.hpp
 )
 

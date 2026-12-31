@@ -12,19 +12,25 @@ It is written in C++20 with a [Slint](https://slint.dev) user interface, and syn
 - Pushing an event back to the next day or a chosen date, with a count on the event and an optional limit set when it is added.
   Moving it to a later day by editing counts too.
 - Reminder notifications, even when the app is closed: at the start of an event, or 10 minutes (the default), 1 hour or 1 day before, or off.
-  They cover the next 30 days, and changes made on another device are picked up the next time the app is open here.
+  They cover the next 30 days. On Android, changes made on another device are picked up every so often while the app is closed
+  (see Background Sync); on Windows, the next time the app is open.
   No reminder is sent if its time had already passed when the app learned of the event.
 - Editing and deleting events. If an event changed on the server in the meantime, you are asked to reload it instead of overwriting it.
-- Accounts with registration and sign-in, and an optional "Keep me signed in".
+- Accounts with registration and sign-in, and an optional "Keep me signed in", which signs in again when the login expires.
 - Encryption of event text on your device, protected by your password and, unless you go without one, a PIN.
   A PIN can be added later in Settings.
 - A Settings screen, behind the cog wheel: Sync now, the PIN, signing out, and switches, on a page for each category.
-  Sync now, the PIN, Sync Settings and signing out are on the **Account** page.
+  Sync now, the PIN, Auto Sync, Background Sync, Sync Settings and signing out are on the **Account** page.
   The cog is there when signed out too; the **Account** page then only offers **Sign In**.
   - **Auto Sync** (on by default) checks the server when the app opens, when you change day, and every 15 minutes while it runs.
     Off, you see the copy saved on the device until you tap Sync now; your own changes are still synced.
   - **Reminders** (on by default) sends reminder notifications. Off cancels the pending ones and hides the reminder choice.
   - **Push Back** (on by default) shows the push back buttons, counts and limits. Off, events can be moved to any day by editing, and those moves aren't counted.
+  - **Background Sync** (Android only, on by default) updates reminders while the app is closed,
+    about every 15 minutes, 30 minutes or 1 hour (the default), as picked under **Background Sync Interval**.
+    It is shown only while Auto Sync and Reminders are on, and the interval only while Background Sync is.
+    It also needs "Keep me signed in" and, to read events, the key remembered on the device.
+    Android may delay it, and force-stopping the app stops it until you next open it.
   - **Sync Settings** (off by default) shares these settings with your other devices, through a server that supports it.
 - On Android, the back gesture or button closes the screen or dialog that is open.
 - A layout that adapts to narrow and wide windows, and follows the system's light or dark setting.
@@ -43,9 +49,11 @@ The completion checkbox on an event is not saved yet.
   Your password is never sent, but whoever gets hold of the login secret the app sends instead can guess passwords against it, so use a strong one.
   A 6-digit PIN adds only limited protection against such a person, because every PIN can be tried.
   A PIN cannot be removed once your events use it.
-- If you stay signed in, the session token is saved to a file on your device.
+- If you stay signed in, the session token and the login secret are saved to a file on your device.
+  The login secret signs you in again when the token expires, so it works like your password until you sign out.
+  A device that is offline or closed until after its token expired signs in again even if you revoked that session meanwhile.
   With "Remember on this device", the encryption key is saved too.
-  Windows encrypts the saved key for your user account; Android keeps it in the app's private storage.
+  Windows encrypts the saved key and login secret for your user account; Android encrypts them with a key in the Android Keystore.
 - Reminders show the event's title, so the titles of upcoming events are kept on your device outside the app's encryption:
   by the notification system on Windows, and in the app's private storage and alarms on Android.
   An event whose text can't be decrypted shows as "Upcoming event". Signing out cancels the reminders.

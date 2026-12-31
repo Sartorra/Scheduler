@@ -28,6 +28,66 @@ component SettingSwitch inherits VerticalLayout {
     }
 }
 
+component SettingChoices inherits VerticalLayout {
+    in property <string> label;
+    in property <string> detail;
+    in property <[string]> choices;
+    in property <int> choice;
+
+    callback chosen(int);
+
+    spacing: 4px;
+
+    Text {
+        text: root.label;
+        color: Theme.foreground;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        for name[index] in root.choices: Button {
+            text: name;
+            primary: index == root.choice;
+            accessible-description: index == root.choice ? "Selected" : "";
+            min-height: 44px;
+            clicked => { root.chosen(index); }
+        }
+    }
+
+    Text {
+        text: root.detail;
+        font-size: 13px;
+        color: Theme.muted-foreground;
+        wrap: word-wrap;
+    }
+}
+
+component SettingRow inherits VerticalLayout {
+    in property <SettingItem> item;
+
+    callback toggled(bool);
+    callback chosen(int);
+
+    padding-bottom: 16px;
+
+    if root.item.choices.length > 0: SettingChoices {
+        label: root.item.label;
+        detail: root.item.detail;
+        choices: root.item.choices;
+        choice: root.item.choice;
+        chosen(index) => { root.chosen(index); }
+    }
+
+    if root.item.choices.length == 0: SettingSwitch {
+        label: root.item.label;
+        detail: root.item.detail;
+        value: root.item.value;
+        toggled(on) => { root.toggled(on); }
+    }
+}
+
 // The whole window on narrow ones, otherwise a panel over the dimmed app.
 export component SettingsPopup inherits PopupWindow {
     close-policy: PopupClosePolicy.no-auto-close;
@@ -46,6 +106,7 @@ export component SettingsPopup inherits PopupWindow {
 
     callback sync-requested();
     callback setting-toggled(string /* key */, bool);
+    callback setting-chosen(string /* key */, int /* index */);
     callback sync-settings-toggled(bool);
     callback logout-requested();
     callback reenter-pin-requested();
@@ -187,9 +248,20 @@ export component SettingsPopup inherits PopupWindow {
                                     }
                                 }
 
+                                // Those the features put under Account.
+                                VerticalLayout {
+                                    for item in root.settings: VerticalLayout {
+                                        if item.category == "Account" && item.shown: SettingRow {
+                                            item: item;
+                                            toggled(on) => { root.setting-toggled(item.key, on); }
+                                            chosen(index) => { root.setting-chosen(item.key, index); }
+                                        }
+                                    }
+                                }
+
                                 SettingSwitch {
                                     label: "Sync Settings";
-                                    detail: "Share the settings in the other categories with your other devices through the server.";
+                                    detail: "Share your settings with your other devices through the server. Background Sync stays per device.";
                                     value: root.sync-settings;
                                     toggled(on) => { root.sync-settings-toggled(on); }
                                 }
@@ -205,18 +277,13 @@ export component SettingsPopup inherits PopupWindow {
                                 }
                             }
 
-                            // Those the features added to the open category.
-                            if root.page != "": VerticalLayout {
+                            // Those the features added to the open category. Account's are above.
+                            if root.page != "" && root.page != "Account": VerticalLayout {
                                 for item in root.settings: VerticalLayout {
-                                    if item.category == root.page: VerticalLayout {
-                                        padding-bottom: 16px;
-
-                                        SettingSwitch {
-                                            label: item.label;
-                                            detail: item.detail;
-                                            value: item.value;
-                                            toggled(on) => { root.setting-toggled(item.key, on); }
-                                        }
+                                    if item.category == root.page && item.shown: SettingRow {
+                                        item: item;
+                                        toggled(on) => { root.setting-toggled(item.key, on); }
+                                        chosen(index) => { root.setting-chosen(item.key, index); }
                                     }
                                 }
                             }
