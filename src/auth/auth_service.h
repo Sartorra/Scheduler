@@ -80,8 +80,20 @@ class AuthService {
         /// in the background. If that request fails, the token lasts until it expires.
         void logout();
 
+        /// @return Whether someone is signed in: with a token that hasn't expired,
+        ///         or with a saved login that can get a new one.
         bool is_authenticated() const;
         AuthSession current_session() const;
+
+        /// @return Whether `token` is of the current sign-in: its token now, or the
+        ///         one renew() replaced.
+        bool same_session(const std::string& token) const;
+
+        /// Signs in again with the saved login if the token has expired or soon will.
+        /// Does nothing for a sign-in that isn't kept. A token that the server ended
+        /// before it expired ends the session instead, as does a rejected login.
+        /// Blocks; safe from any thread.
+        void renew();
 
         bool load_persisted_session();
 
@@ -105,11 +117,19 @@ class AuthService {
         std::string token_file_path_;
         scheduler::net::HttpsClient http_;
 
+        /// Keeps renewals apart.
+        std::mutex renew_mutex_;
+        /// Guards everything below.
         mutable std::mutex mutex_;
         AuthSession session_;
+        /// What signs in again, kept with "Keep me signed in". Empty otherwise.
+        std::string login_secret_;
+        /// The token the last renewal replaced.
+        std::string previous_token_;
 
         std::string build_url(const std::string& path) const;
-        bool save_session_to_disk(const AuthSession& session) const;
+        bool save_session_to_disk(const AuthSession& session, const std::string& login_secret) const;
+        bool matches_locked(const std::string& token) const;
         void clear_session_file() const;
         /// Forgets the session and wipes its key. The caller holds mutex_.
         void reset_session_locked();

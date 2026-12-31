@@ -8,6 +8,10 @@
 
 #include <monocypher.h>
 
+#ifdef __ANDROID__
+#include "android/jni.h"
+#endif
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -24,6 +28,10 @@ constexpr std::string_view kOldPrefix = "enc:v1:";
 constexpr std::string_view kLoginSalt = "scheduler:e2e:v1:";
 constexpr std::string_view kSeedSalt = "scheduler:seed:v1:";
 constexpr std::string_view kPinSalt = "scheduler:pin:v1:";
+#ifdef __ANDROID__
+// Marks what the Keystore sealed. Earlier versions saved a plain copy.
+constexpr std::string_view kSealedPrefix = "ks1:";
+#endif
 constexpr std::size_t kKeyBytes = 32;
 constexpr std::size_t kNonceBytes = 24;
 constexpr std::size_t kMacBytes = 16;
@@ -132,7 +140,7 @@ std::string to_hex(std::string_view in) {
     return hex;
 }
 
-// Encrypts for the current Windows user; a plain copy elsewhere.
+// Encrypts for the current Windows user, or with the Android Keystore; a plain copy elsewhere.
 std::optional<std::string> protect(std::string_view data) {
 #ifdef _WIN32
     DATA_BLOB in = {static_cast<DWORD>(data.size()), const_cast<BYTE*>(bytes(data))};
@@ -143,6 +151,12 @@ std::optional<std::string> protect(std::string_view data) {
     std::string sealed(reinterpret_cast<const char*>(out.pbData), out.cbData);
     LocalFree(out.pbData);
     return sealed;
+#elif defined(__ANDROID__)
+    std::string sealed;
+    if(!scheduler::android::secret_box("seal", std::string(data), sealed)) {
+        return std::nullopt;
+    }
+    return std::string(kSealedPrefix) + sealed;
 #else
     return std::string(data);
 #endif
@@ -157,6 +171,15 @@ std::optional<std::string> unprotect(std::string data) {
     }
     std::string opened(reinterpret_cast<const char*>(out.pbData), out.cbData);
     LocalFree(out.pbData);
+    return opened;
+#elif defined(__ANDROID__)
+    if(!data.starts_with(kSealedPrefix)) {
+        return data;
+    }
+    std::string opened;
+    if(!scheduler::android::secret_box("open", data.substr(kSealedPrefix.size()), opened)) {
+        return std::nullopt;
+    }
     return opened;
 #else
     return data;

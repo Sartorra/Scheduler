@@ -40,13 +40,19 @@ export struct CalendarDay {
     is-today: bool,
 }
 
-// One switch on the Settings screen. See docs/SETTINGS.md.
+// One switch, or row of choices, on the Settings screen. See docs/SETTINGS.md.
 export struct SettingItem {
     key: string,
     category: string,
     label: string,
     detail: string,
     value: bool,
+    // Empty for a switch.
+    choices: [string],
+    // Index of the picked one.
+    choice: int,
+    // False while a switch it needs is off.
+    shown: bool,
 }
 
 export struct ScheduleItem {

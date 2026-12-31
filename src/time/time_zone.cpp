@@ -7,6 +7,7 @@
 #include <ctime>
 
 #ifdef __ANDROID__
+#include "android/jni.h"
 #include <jni.h>
 #else
 #include <stdexcept>
@@ -121,12 +122,11 @@ WallTime to_wall(const std::string& zone, std::int64_t epoch) {
 // The NDK's C++ library has no time zones, so java.time does the work.
 namespace {
 
-JavaVM* java_vm = nullptr;
-
 // The calling thread's way into Java, and a frame that frees what it creates there.
 class Java {
     public:
         Java() {
+            java_vm = scheduler::android::java_vm();
             if (!java_vm) {
                 return;
             }
@@ -198,6 +198,7 @@ class Java {
             env_ = nullptr;
         }
 
+        JavaVM* java_vm = nullptr;
         JNIEnv* env_ = nullptr;
         bool attached_ = false;
 };
@@ -296,11 +297,3 @@ WallTime to_wall(const std::string& zone, std::int64_t epoch) {
 #endif
 
 }
-
-#ifdef __ANDROID__
-// Called when MainActivity loads the library.
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
-    scheduler::timezones::java_vm = vm;
-    return JNI_VERSION_1_6;
-}
-#endif

@@ -40,6 +40,21 @@ SettingsController::SettingsController(slint::ComponentHandle<AppWindow> ui, sch
             sync_settings();
         }
     });
+    ui->on_setting_chosen([this](slint::SharedString key, int index) {
+        const std::string name(key);
+        for (const auto& setting : settings_.list()) {
+            const auto& choices = setting.definition.choices;
+            if (setting.definition.key != name || index < 0 || index >= static_cast<int>(choices.size())) {
+                continue;
+            }
+            if (settings_.set_choice(name, choices[index].value)) {
+                show_settings();
+                settings_.notify(name);
+                sync_settings();
+            }
+            return;
+        }
+    });
     ui->on_sync_settings_toggled([this](bool on) {
         settings_.set_sync_enabled(on);
         if (auto ui = ui_.lock()) {
@@ -64,13 +79,22 @@ void SettingsController::show_settings() {
     }
     const auto settings = settings_.list();
     for (std::size_t i = 0; i < settings.size(); ++i) {
-        const auto& [definition, value] = settings[i];
+        const auto& [definition, value, choice, shown] = settings[i];
         SettingItem item;
         item.key = slint::SharedString(definition.key);
         item.category = slint::SharedString(definition.category);
         item.label = slint::SharedString(definition.label);
         item.detail = slint::SharedString(definition.detail);
         item.value = value;
+        item.shown = shown;
+        std::vector<slint::SharedString> names;
+        for (std::size_t c = 0; c < definition.choices.size(); ++c) {
+            names.emplace_back(definition.choices[c].label);
+            if (definition.choices[c].value == choice) {
+                item.choice = static_cast<int>(c);
+            }
+        }
+        item.choices = std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(names));
         // Rows are updated in place, so a switch holding the focus isn't replaced.
         if (i < items_->row_count()) {
             items_->set_row_data(i, item);

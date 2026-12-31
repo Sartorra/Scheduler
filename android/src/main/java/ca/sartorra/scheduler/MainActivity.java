@@ -12,7 +12,7 @@ import android.system.Os;
 import android.view.WindowInsetsController;
 
 public class MainActivity extends NativeActivity {
-    private FileObserver reminderObserver;
+    private FileObserver fileObserver;
 
     static {
         System.loadLibrary("c++_shared");
@@ -30,26 +30,30 @@ public class MainActivity extends NativeActivity {
             throw new RuntimeException(e);
         }
         passSystemColors();
-        watchReminders();
+        watchFiles();
         askToNotify();
         super.onCreate(savedInstanceState);
         matchSystemBars(getResources().getConfiguration());
     }
 
-    // The native code writes the pending reminders to a file, by renaming a
-    // complete one over it; this turns it into alarms.
+    // The native code writes the pending reminders, and the Background Sync
+    // setting, to files, by renaming a complete one over each; this turns them
+    // into alarms and a job.
     @SuppressWarnings("deprecation") // The replacement needs API 29.
-    private void watchReminders() {
-        reminderObserver = new FileObserver(getFilesDir().getAbsolutePath(), FileObserver.MOVED_TO) {
+    private void watchFiles() {
+        fileObserver = new FileObserver(getFilesDir().getAbsolutePath(), FileObserver.MOVED_TO) {
             @Override
             public void onEvent(int event, String path) {
                 if (Reminders.FILE_NAME.equals(path)) {
                     Reminders.schedule(getApplicationContext());
+                } else if (SyncJobService.FILE_NAME.equals(path)) {
+                    SyncJobService.apply(getApplicationContext());
                 }
             }
         };
-        reminderObserver.startWatching();
+        fileObserver.startWatching();
         Reminders.schedule(this);
+        SyncJobService.apply(this);
     }
 
     private void askToNotify() {
@@ -61,7 +65,7 @@ public class MainActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
-        reminderObserver.stopWatching();
+        fileObserver.stopWatching();
         super.onDestroy();
     }
 

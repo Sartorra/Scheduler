@@ -19,6 +19,9 @@ std::int64_t now_unix_seconds() {
         std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()).count());
 }
 
+// A token is replaced when it has this long left.
+constexpr std::int64_t kRenewSeconds = 24 * 60 * 60;
+
 std::string strip_trailing_slash(std::string url) {
     while(!url.empty() && url.back() == '/') {
         url.pop_back();
@@ -144,9 +147,10 @@ LoginResult AuthService::login(const std::string& username, const std::string& p
         return result;
     }
 
+    const std::string login_secret = scheduler::crypto::derive_login_secret(username, password);
     const nlohmann::json request_body = {
         {"username", username},
-        {"password", scheduler::crypto::derive_login_secret(username, password)},
+        {"password", login_secret},
     };
 
     const net::HttpsResponse response = http_.post_json(build_url("/account/login"), request_body.dump(), {});
@@ -182,10 +186,12 @@ LoginResult AuthService::login(const std::string& username, const std::string& p
         {
             std::lock_guard<std::mutex> lock(mutex_);
             session_ = session;
+            login_secret_ = remember_me ? login_secret : std::string();
+            previous_token_.clear();
         }
 
         if(remember_me) {
-            save_session_to_disk(session);
+            save_session_to_disk(session, login_secret);
         } else {
             clear_session_file();
         }
@@ -255,8 +261,12 @@ HealthResult AuthService::check_session() {
         bool had_session = false;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            had_session = session_.authenticated;
-            reset_session_locked();
+            // An expired token with a saved login is renew()'s to replace.
+            const bool renewable = !login_secret_.empty() && session_.expires_at <= now_unix_seconds();
+            had_session = session_.authenticated && session_.token == token && !renewable;
+            if(had_session) {
+                reset_session_locked();
+            }
         }
         if(had_session) {
             clear_session_file();
@@ -285,17 +295,93 @@ void AuthService::logout() {
 void AuthService::reset_session_locked() {
     scheduler::crypto::wipe(session_.key);
     scheduler::crypto::wipe(session_.seed);
+    scheduler::crypto::wipe(login_secret_);
+    previous_token_.clear();
     session_ = AuthSession{};
 }
 
 bool AuthService::is_authenticated() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return session_.authenticated && session_.expires_at > now_unix_seconds();
+    return session_.authenticated && (session_.expires_at > now_unix_seconds() || !login_secret_.empty());
 }
 
 AuthSession AuthService::current_session() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return session_;
+}
+
+bool AuthService::matches_locked(const std::string& token) const {
+    return session_.authenticated && !token.empty() && (token == session_.token || token == previous_token_);
+}
+
+bool AuthService::same_session(const std::string& token) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return matches_locked(token);
+}
+
+void AuthService::renew() {
+    std::lock_guard<std::mutex> renewing(renew_mutex_);
+
+    AuthSession session;
+    std::string login_secret;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        session = session_;
+        login_secret = login_secret_;
+    }
+    const std::int64_t now = now_unix_seconds();
+    if(!session.authenticated || login_secret.empty() || session.expires_at - now > kRenewSeconds) {
+        return;
+    }
+
+    // Before it expires, a token the server no longer takes was ended on purpose.
+    bool revoked = false;
+    if(session.expires_at > now) {
+        net::HttpsOptions options;
+        options.bearer_token = session.token;
+        const net::HttpsResponse health = http_.get(build_url("/health"), options);
+        nlohmann::json body;
+        if(!health.error.empty() || health.status_code != 200 || !try_parse_json(health.body, body)
+            || !body.contains("authenticated") || !body["authenticated"].is_boolean()) {
+            return;
+        }
+        revoked = !body["authenticated"].get<bool>();
+    }
+
+    std::string token;
+    std::int64_t expires_at = 0;
+    bool rejected = revoked;
+    if(!revoked) {
+        const nlohmann::json request_body = {{"username", session.username}, {"password", login_secret}};
+        const net::HttpsResponse response = http_.post_json(build_url("/account/login"), request_body.dump(), {});
+        nlohmann::json body;
+        rejected = response.error.empty() && response.status_code == 401;
+        if(!rejected) {
+            if(!response.error.empty() || response.status_code != 200 || !try_parse_json(response.body, body)
+                || !body.contains("token") || !body["token"].is_string()
+                || !body.contains("expires_at") || !body["expires_at"].is_number_integer()) {
+                // Tried again next time.
+                return;
+            }
+            token = body["token"].get<std::string>();
+            expires_at = body["expires_at"].get<std::int64_t>();
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    // Signed out, or signed in again, meanwhile.
+    if(session_.token != session.token) {
+        return;
+    }
+    if(rejected) {
+        reset_session_locked();
+        clear_session_file();
+        return;
+    }
+    previous_token_ = session_.token;
+    session_.token = token;
+    session_.expires_at = expires_at;
+    save_session_to_disk(session_, login_secret_);
 }
 
 bool AuthService::load_persisted_session() {
@@ -329,7 +415,12 @@ bool AuthService::load_persisted_session() {
         return false;
     }
 
-    if(session.expires_at <= now_unix_seconds()) {
+    std::string login_secret;
+    if(body.contains("login_secret") && body["login_secret"].is_string()) {
+        login_secret = scheduler::crypto::unprotect_secret(body["login_secret"].get<std::string>()).value_or("");
+    }
+
+    if(session.expires_at <= now_unix_seconds() && login_secret.empty()) {
         clear_session_file();
         return false;
     }
@@ -340,11 +431,12 @@ bool AuthService::load_persisted_session() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         session_ = session;
+        login_secret_ = login_secret;
     }
 
     // An earlier version kept the key in this file.
     if(body.contains("key")) {
-        save_session_to_disk(session);
+        save_session_to_disk(session, login_secret);
     }
 
     return true;
@@ -352,7 +444,7 @@ bool AuthService::load_persisted_session() {
 
 bool AuthService::set_seed(const std::string& token, const std::string& seed) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if(!session_.authenticated || session_.token != token) {
+    if(!matches_locked(token)) {
         return false;
     }
     session_.seed = seed;
@@ -361,7 +453,7 @@ bool AuthService::set_seed(const std::string& token, const std::string& seed) {
 
 bool AuthService::set_key(const std::string& token, const std::string& key, bool no_pin, bool converting) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if(!session_.authenticated || session_.token != token) {
+    if(!matches_locked(token)) {
         return false;
     }
     session_.key = key;
@@ -372,12 +464,12 @@ bool AuthService::set_key(const std::string& token, const std::string& key, bool
 
 void AuthService::finish_converting(const std::string& token) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if(session_.token == token) {
+    if(matches_locked(token)) {
         session_.converting = false;
     }
 }
 
-bool AuthService::save_session_to_disk(const AuthSession& session) const {
+bool AuthService::save_session_to_disk(const AuthSession& session, const std::string& login_secret) const {
     try {
         const std::filesystem::path path(token_file_path_);
         const std::filesystem::path parent = path.parent_path();
@@ -385,11 +477,17 @@ bool AuthService::save_session_to_disk(const AuthSession& session) const {
             std::filesystem::create_directories(parent);
         }
 
-        const nlohmann::json body = {
+        nlohmann::json body = {
             {"username", session.username},
             {"token", session.token},
             {"expires_at", session.expires_at},
         };
+        if(!login_secret.empty()) {
+            // Left out if it can't be encrypted: it works like the password.
+            if(const auto sealed = scheduler::crypto::protect_secret(login_secret)) {
+                body["login_secret"] = *sealed;
+            }
+        }
 
         std::ofstream out(token_file_path_, std::ios::trunc);
         if(!out.is_open()) {

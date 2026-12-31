@@ -57,6 +57,19 @@ On Windows it schedules toasts, under a separate app ID for Debug builds (`ca.sa
 
 `adb shell am force-stop` cancels an app's alarms, so don't use it to test reminders with the app closed.
 
+## Background Sync
+
+On Android, `SyncJobService.java` runs every 15 to 60 minutes, as set, and calls into `src/background/`, which syncs and plans reminders without the UI.
+It shares a process with the app, and `DataLock` keeps the two off the saved files at the same time.
+Code it reaches must not use Slint, whose event loop isn't running.
+Services that both use are made in `scheduler::background::Services`.
+
+Force a run with:
+
+```sh
+adb shell cmd jobscheduler run -f ca.sartorra.scheduler 1
+```
+
 ## Android
 
 `android/` is a Gradle project around the CMake project.
@@ -180,5 +193,5 @@ A component pairs a `.slint` UI piece in `ui/` with a C++ wiring class in `src/c
 
 ### Wiring (`src/main.cpp`)
 
-- Construct the backing service(s) first, then the controller: `scheduler::components::<Feature>Controller <name>(ui, service);`.
+- Construct the backing service(s) first (those a background sync needs too go in `src/background/services.h`), then the controller: `scheduler::components::<Feature>Controller <name>(ui, service);`.
 - Do this before `ui->run();`, and keep the controller alive on `main`'s stack for the life of the app.

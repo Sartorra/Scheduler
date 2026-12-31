@@ -146,6 +146,7 @@ export component AppWindow inherits Window {
     callback settings-opened();
     callback sync-now-requested();
     callback setting-toggled(string /* key */, bool);
+    callback setting-chosen(string /* key */, int /* index */);
     callback sync-settings-toggled(bool);
     callback refresh-schedule();
     callback prev-day();
@@ -518,6 +519,9 @@ export component AppWindow inherits Window {
             root.sync-now-requested();
         }
 
+        setting-chosen(key, index) => {
+            root.setting-chosen(key, index);
+        }
         setting-toggled(key, on) => {
             root.setting-toggled(key, on);
         }

@@ -94,6 +94,15 @@ void ReminderService::refresh() {
     wake_.notify_one();
 }
 
+void ReminderService::refresh_and_wait() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    requested_ = true;
+    // The next to start is the first that sees everything from before this call.
+    const std::uint64_t wanted = started_ + 1;
+    wake_.notify_one();
+    updated_.wait(lock, [this, wanted]() { return finished_ >= wanted; });
+}
+
 void ReminderService::clear() {
     // On a thread of its own, as deliver() asks, but done before this returns.
     std::thread([this]() {
@@ -113,9 +122,12 @@ void ReminderService::run() {
             return;
         }
         requested_ = false;
+        ++started_;
         lock.unlock();
         update();
         lock.lock();
+        finished_ = started_;
+        updated_.notify_all();
     }
 }
 
@@ -169,7 +181,7 @@ void ReminderService::update() {
 
     std::lock_guard<std::mutex> lock(delivery_mutex_);
     // Signed out, or signed in again, while syncing.
-    if (generation != generation_ || auth_service_.current_session().token != session.token) {
+    if (generation != generation_ || !auth_service_.same_session(session.token)) {
         return;
     }
     if (!deliver(file_path_, session.username, plan_reminders(result.entries, now), false)) {

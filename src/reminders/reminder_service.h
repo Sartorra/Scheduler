@@ -45,6 +45,9 @@ class ReminderService {
         /// Asks for the reminders to be brought up to date. Returns at once.
         void refresh();
 
+        /// Like refresh(), but returns once it has been done.
+        void refresh_and_wait();
+
         /// Cancels every reminder, for signing out. Call after the session has ended.
         /// Does not wait for a refresh in progress, whose result is discarded.
         void clear();
@@ -55,9 +58,14 @@ class ReminderService {
         const scheduler::settings::SettingsService& settings_;
         std::string file_path_;
 
-        /// Guards requested_ and stopping_.
+        /// Guards requested_, stopping_ and the counts.
         std::mutex mutex_;
         std::condition_variable wake_;
+        /// Signalled after each update.
+        std::condition_variable updated_;
+        /// Counts updates started and finished.
+        std::uint64_t started_ = 0;
+        std::uint64_t finished_ = 0;
         bool requested_ = false;
         bool stopping_ = false;
         /// Guards generation_ and keeps deliveries apart.

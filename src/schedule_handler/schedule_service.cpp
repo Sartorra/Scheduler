@@ -310,6 +310,7 @@ CreateScheduleResult ScheduleService::create_entry(
     const std::string& misc_data) const
 {
     CreateScheduleResult result;
+    auth_service_.renew();
 
     if(auto validation_error = validate_create_request(title, start_epoch, end_epoch)) {
         result.error = *validation_error;
@@ -377,6 +378,7 @@ CreateScheduleResult ScheduleService::create_entry(
 
 UpdateScheduleResult ScheduleService::update_entry(const ScheduleEntry& entry) const {
     UpdateScheduleResult result;
+    auth_service_.renew();
 
     if(auto validation_error = validate_create_request(entry.title, entry.start_epoch, entry.end_epoch)) {
         result.error = *validation_error;
@@ -435,6 +437,7 @@ UpdateScheduleResult ScheduleService::update_entry(const ScheduleEntry& entry) c
 
 DeleteScheduleResult ScheduleService::delete_entry(const std::string& schedule_id, std::int64_t version) const {
     DeleteScheduleResult result;
+    auth_service_.renew();
 
     const nlohmann::json request_body = {
         {"schedule_id", schedule_id},
@@ -466,6 +469,7 @@ GetScheduleResult ScheduleService::get_entries(
     std::optional<std::int64_t> start_epoch,
     std::optional<std::int64_t> end_epoch) const
 {
+    auth_service_.renew();
     const scheduler::auth::AuthSession session = auth_service_.current_session();
     GetScheduleResult result = fetch_entries(session, start_epoch, end_epoch);
     decrypt_entries(result.entries, session.key);
@@ -567,6 +571,7 @@ std::optional<ScheduleError> ScheduleService::check_key(const scheduler::auth::A
 }
 
 std::optional<KeySurvey> ScheduleService::survey_keys(const std::string& pin_key, const std::string& open_key) const {
+    auth_service_.renew();
     const GetScheduleResult fetch = fetch_entries(auth_service_.current_session(), std::nullopt, std::nullopt);
     if(!fetch.success) {
         return std::nullopt;
@@ -717,6 +722,7 @@ SyncScheduleResult ScheduleService::sync_schedule(std::int64_t start_epoch, std:
     }
 
     std::lock_guard<std::mutex> lock(mutex_);
+    auth_service_.renew();
 
     const std::string username = auth_service_.current_session().username;
     // Reading the saved copy mustn't need the server.
