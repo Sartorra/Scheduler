@@ -1,0 +1,128 @@
+// Base components for popups. Inherit from DialogView or SheetView, and see
+// "Creating a New View" in AGENTS.md.
+import {
+    HorizontalBox,
+    ScrollView,
+    StyleMetrics,
+    VerticalBox,
+} from "std-widgets.slint";
+import { Theme } from "types.slint";
+import { BackScope } from "back-scope.slint";
+
+// What every popup shares: it stays open until told to close, takes Android's
+// Back, and dims and blocks the app behind.
+export component PopupView inherits PopupWindow {
+    close-policy: PopupClosePolicy.no-auto-close;
+
+    // On phones, in either orientation, and on narrow windows.
+    in property <bool> full-screen: Platform.os == OperatingSystemType.android
+        || Platform.os == OperatingSystemType.ios || self.width <= 700px;
+    // Phones draw their system bars and keyboard over the window.
+    in property <length> top-inset;
+    in property <length> bottom-inset;
+    // What is behind the content, on the desktop and on a full screen.
+    in property <brush> backdrop: #000000.transparentize(0.45);
+    in property <brush> full-screen-background: Theme.background;
+
+    // Android's Back. Closes the popup unless a subclass handles it otherwise.
+    // Returns false to leave Back to the system.
+    callback back-requested() -> bool;
+    back-requested => {
+        root.close();
+        true
+    }
+
+    // For when the element that had the focus is gone, so Back still arrives.
+    public function take-focus() {
+        scope.focus();
+    }
+
+    scope := BackScope {
+        back => { root.back-requested() }
+
+        Rectangle {
+            background: root.full-screen ? root.full-screen-background : root.backdrop;
+
+            // Keeps clicks from reaching the app behind.
+            TouchArea { }
+
+            @children
+        }
+    }
+}
+
+// A centred card that scrolls when the window is short. On a full screen the
+// card's outline goes and its content is centred in the window.
+export component DialogView inherits PopupView {
+    in property <length> max-card-width: 400px;
+    // 0 lets the content decide, up to the maximum.
+    in property <length> preferred-card-width;
+    // Kept clear around the card.
+    in property <length> margin: 20px;
+    in property <length> content-padding: 28px;
+    in property <length> content-spacing: 16px;
+    in property <bool> has-shadow: true;
+
+    full-screen-background: Theme.card-background;
+
+    ScrollView {
+        width: 100%;
+        height: 100%;
+
+        VerticalBox {
+            alignment: center;
+            padding-left: root.full-screen ? 0px : root.margin;
+            padding-right: root.full-screen ? 0px : root.margin;
+            padding-top: root.full-screen ? root.top-inset : root.margin;
+            padding-bottom: root.full-screen ? root.bottom-inset : root.margin;
+
+            HorizontalBox {
+                alignment: center;
+                padding: root.full-screen ? 0px : StyleMetrics.layout-padding;
+
+                Rectangle {
+                    preferred-width: root.full-screen ? root.max-card-width
+                        : root.preferred-card-width > 0px ? root.preferred-card-width
+                        : body.preferred-width;
+                    max-width: root.max-card-width;
+                    horizontal-stretch: 1;
+                    background: root.full-screen ? transparent : Theme.card-background;
+                    border-radius: root.full-screen ? 0px : 12px;
+                    border-width: root.full-screen ? 0px : 1px;
+                    border-color: Theme.border;
+                    drop-shadow-blur: root.full-screen || !root.has-shadow ? 0px : 24px;
+                    drop-shadow-color: #000000.transparentize(0.6);
+
+                    body := VerticalBox {
+                        padding: root.content-padding;
+                        spacing: root.content-spacing;
+
+                        @children
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A panel for longer content, which the content fills and scrolls itself.
+export component SheetView inherits PopupView {
+    // Its width on the desktop.
+    in property <length> panel-width: 440px;
+
+    Rectangle {
+        width: root.full-screen ? parent.width : min(root.panel-width, parent.width - 32px);
+        height: root.full-screen ? parent.height : min(body.preferred-height, parent.height - 32px);
+        background: root.full-screen ? Theme.background : Theme.card-background;
+        border-radius: root.full-screen ? 0px : 12px;
+        border-width: root.full-screen ? 0px : 1px;
+        border-color: Theme.border;
+
+        body := VerticalLayout {
+            padding-top: root.full-screen ? root.top-inset : 0px;
+            padding-bottom: root.full-screen ? root.bottom-inset : 0px;
+
+            @children
+        }
+    }
+}

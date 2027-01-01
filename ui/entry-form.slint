@@ -1,4 +1,14 @@
-import { Button, LineEdit, ListView, ScrollView, Switch, TimePickerPopup, Time, DatePickerPopup, Date } from "std-widgets.slint";
+import {
+    Button,
+    LineEdit,
+    ListView,
+    ScrollView,
+    Switch,
+    TimePickerPopup,
+    Time,
+    DatePickerPopup,
+    Date,
+} from "std-widgets.slint";
 import { Theme, FeatureField, TimeZones } from "types.slint";
 import { FeatureRow } from "feature-row.slint";
 import { BackScope } from "back-scope.slint";
@@ -75,9 +85,6 @@ export component EntryForm inherits Rectangle {
     in property <string> error-message;
     in property <bool> closable;
     in property <bool> deletable;
-    // Phones draw their system bars and keyboard over the window.
-    in property <length> top-inset;
-    in property <length> bottom-inset;
 
     callback save-requested();
     callback delete-requested();
@@ -89,7 +96,7 @@ export component EntryForm inherits Rectangle {
     property <Time> picker-time;
     property <Date> shown-date: root.event-date.year == 0 ? root.viewed-date : root.event-date;
 
-    preferred-height: header.preferred-height + body-content.preferred-height + root.top-inset + root.bottom-inset;
+    preferred-height: header.preferred-height + body-content.preferred-height;
 
     // Handles Android's Back. False if the form had nothing to go back from.
     public function back() -> bool {
@@ -117,7 +124,20 @@ export component EntryForm inherits Rectangle {
         if date.year == 0 {
             return "";
         }
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.month - 1]
+        [
+            "Jan",
+            "Feb",
+            "Mar",
+            "Apr",
+            "May",
+            "Jun",
+            "Jul",
+            "Aug",
+            "Sep",
+            "Oct",
+            "Nov",
+            "Dec"
+        ][date.month - 1]
             + " " + date.day + ", " + date.year
     }
 
@@ -142,14 +162,11 @@ export component EntryForm inherits Rectangle {
     }
 
     VerticalLayout {
-        padding-top: root.top-inset;
-        padding-bottom: root.bottom-inset;
-
         header := HorizontalLayout {
             padding: 12px;
             spacing: 12px;
 
-            if root.closable || root.picking-zone : Button {
+            if root.closable || root.picking-zone: Button {
                 text: root.picking-zone ? "Back" : "Close";
                 min-height: 42px;
                 clicked => {
@@ -163,7 +180,7 @@ export component EntryForm inherits Rectangle {
                 horizontal-stretch: 1;
             }
 
-            if !root.picking-zone : Button {
+            if !root.picking-zone: Button {
                 text: root.is-saving ? root.busy-label : "Save";
                 primary: true;
                 min-height: 42px;
@@ -253,14 +270,14 @@ export component EntryForm inherits Rectangle {
                             clicked => { date-picker.show(); }
                         }
 
-                        if !root.all-day : FormRow {
+                        if !root.all-day: FormRow {
                             label: "Start";
                             value: root.time-label(root.start-minutes);
                             enabled: !root.is-saving;
                             clicked => { root.pick-time(false); }
                         }
 
-                        if !root.all-day : FormRow {
+                        if !root.all-day: FormRow {
                             label: "End";
                             value: root.time-label(root.end-minutes);
                             enabled: !root.is-saving;
@@ -279,10 +296,10 @@ export component EntryForm inherits Rectangle {
                     }
 
                     // The features that are on. With none, there is nothing here.
-                    for field in root.fields : VerticalLayout {
+                    for field in root.fields: VerticalLayout {
                         Separator { }
 
-                        if field.first-in-category : Text {
+                        if field.first-in-category: Text {
                             text: field.category;
                             font-size: 16px;
                             font-weight: 600;
@@ -296,21 +313,21 @@ export component EntryForm inherits Rectangle {
                         }
                     }
 
-                    if root.hint != "" : Text {
+                    if root.hint != "": Text {
                         text: root.hint;
                         color: Theme.muted-foreground;
                         font-size: 13px;
                         wrap: word-wrap;
                     }
 
-                    if root.error-message != "" : Text {
+                    if root.error-message != "": Text {
                         text: root.error-message;
                         color: Theme.error;
                         font-size: 13px;
                         wrap: word-wrap;
                     }
 
-                    if root.deletable : Button {
+                    if root.deletable: Button {
                         text: "Delete";
                         min-height: 48px;
                         enabled: !root.is-saving;
@@ -319,7 +336,7 @@ export component EntryForm inherits Rectangle {
                 }
             }
 
-            if root.picking-zone : VerticalLayout {
+            if root.picking-zone: VerticalLayout {
                 padding-left: 16px;
                 padding-right: 16px;
                 padding-bottom: 8px;
@@ -335,7 +352,7 @@ export component EntryForm inherits Rectangle {
                     vertical-stretch: 1;
                     min-height: 260px;
 
-                    for name in TimeZones.matches : FormRow {
+                    for name in TimeZones.matches: FormRow {
                         height: 48px;
                         label: name;
                         value: name == (root.zone == "" ? TimeZones.system : root.zone) ? "✓" : "";

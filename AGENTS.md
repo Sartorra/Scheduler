@@ -158,6 +158,42 @@ Follow `docs/FEATURES.md`.
 A setting is an on/off switch on the Settings screen that a feature adds to `SettingsService`; the screen needs no changes.
 Follow `docs/SETTINGS.md`.
 
+## Creating a New View
+
+Popups inherit from a component in `ui/views.slint`; don't start from `PopupWindow`.
+
+- `DialogView`: a centred card for short content. Its children are stacked with the card's padding and spacing.
+- `SheetView`: a panel for long content, such as a form or a list. The child fills it and scrolls itself.
+
+Both fill the screen on Android, iOS and windows up to 700px wide, and take Android's Back.
+
+```slint
+import { DialogView } from "views.slint";
+
+export component AboutPopup inherits DialogView {
+    Text { text: "Scheduler"; }
+}
+```
+
+Back closes the popup. To do something else, set `back-requested => { ...; true }`; returning `false` leaves Back to the system.
+After removing the element that had the focus, call `root.take-focus()`, or Back stops arriving.
+The other options, such as `max-card-width`, `panel-width` and `backdrop`, are documented in `ui/views.slint`.
+
+`ui/app-window.slint` still has to place the popup and pass it the system insets:
+
+```slint
+about-popup := AboutPopup {
+    x: 0px;
+    y: 0px;
+    width: root.width;
+    height: root.height;
+    top-inset: root.safe-area-insets.top;
+    bottom-inset: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
+}
+```
+
+Open it with `about-popup.show()`. For C++ to open or close it, add `public function`s to `AppWindow` that call `show()` and `close()`.
+
 ## Creating a New Component
 
 A component pairs a `.slint` UI piece in `ui/` with a C++ wiring class in `src/components/<name>/`.

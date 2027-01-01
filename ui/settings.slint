@@ -1,6 +1,12 @@
-import { Button, VerticalBox, HorizontalBox, ScrollView, Switch } from "std-widgets.slint";
+import {
+    Button,
+    VerticalBox,
+    HorizontalBox,
+    ScrollView,
+    Switch,
+} from "std-widgets.slint";
 import { Theme, SettingItem } from "types.slint";
-import { BackScope } from "back-scope.slint";
+import { SheetView } from "views.slint";
 
 component SettingSwitch inherits VerticalLayout {
     in property <string> label;
@@ -89,13 +95,9 @@ component SettingRow inherits VerticalLayout {
 }
 
 // The whole window on narrow ones, otherwise a panel over the dimmed app.
-export component SettingsPopup inherits PopupWindow {
-    close-policy: PopupClosePolicy.no-auto-close;
+export component SettingsPopup inherits SheetView {
+    panel-width: 480px;
 
-    in property <bool> full-screen;
-    // Phones draw their system bars over the window.
-    in property <length> top-inset;
-    in property <length> bottom-inset;
     in property <bool> is-authenticated;
     in property <string> username;
     in property <bool> is-syncing;
@@ -119,184 +121,161 @@ export component SettingsPopup inherits PopupWindow {
         root.page = name;
         scroll.viewport-y = 0px;
         // The button that was pressed is gone, and the focus with it.
-        back-scope.focus();
+        root.take-focus();
     }
 
-    back-scope := BackScope {
-        back => {
-            if (root.page == "") {
-                root.close();
-            } else {
-                root.open-page("");
-            }
-            true
+    back-requested => {
+        if (root.page == "") {
+            root.close();
+        } else {
+            root.open-page("");
+        }
+        true
+    }
+
+    HorizontalBox {
+        padding: 16px;
+
+        if root.page != "": Button {
+            text: "Back";
+            min-height: 38px;
+            clicked => { root.open-page(""); }
         }
 
-        Rectangle {
-            background: root.full-screen ? Theme.background : #000000.transparentize(0.45);
+        Text {
+            text: root.page == "" ? "Settings" : root.page;
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
 
-            // Keeps clicks from reaching the app behind.
-            TouchArea { }
+        Button {
+            text: "Close";
+            min-height: 38px;
+            clicked => { root.close(); }
+        }
+    }
 
-            panel := Rectangle {
-                width: root.full-screen ? parent.width : min(480px, parent.width - 32px);
-                height: root.full-screen ? parent.height : min(content.preferred-height, parent.height - 32px);
-                background: root.full-screen ? Theme.background : Theme.card-background;
-                border-radius: root.full-screen ? 0px : 12px;
-                border-width: root.full-screen ? 0px : 1px;
-                border-color: Theme.border;
+    scroll := ScrollView {
+        vertical-stretch: 1;
+        min-height: min(list.preferred-height, 200px);
+        preferred-height: list.preferred-height;
+        viewport-height: max(self.visible-height, list.preferred-height);
 
-                content := VerticalLayout {
-                    padding-top: root.full-screen ? root.top-inset : 0px;
-                    padding-bottom: root.full-screen ? root.bottom-inset : 0px;
+        list := VerticalBox {
+            alignment: start;
+            padding: 16px;
+            spacing: 16px;
 
-                    HorizontalBox {
-                        padding: 16px;
+            // The list of categories. Rows are spaced by padding, so that
+            // those with nothing to show take no room.
+            if root.page == "": VerticalLayout {
+                Button {
+                    text: "Account";
+                    min-height: 44px;
+                    clicked => { root.open-page("Account"); }
+                }
 
-                        if root.page != "": Button {
-                            text: "Back";
-                            min-height: 38px;
-                            clicked => { root.open-page(""); }
-                        }
-
-                        Text {
-                            text: root.page == "" ? "Settings" : root.page;
-                            font-size: 24px;
-                            font-weight: 700;
-                            color: Theme.foreground;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                        }
+                // Settings come grouped by category, so each gets one button.
+                for item[index] in root.settings: VerticalLayout {
+                    if item.category != "Account" && (index == 0 || root.settings[index - 1].category != item.category): VerticalLayout {
+                        padding-top: 16px;
 
                         Button {
-                            text: "Close";
-                            min-height: 38px;
-                            clicked => { root.close(); }
-                        }
-                    }
-
-                    scroll := ScrollView {
-                        vertical-stretch: 1;
-                        min-height: min(list.preferred-height, 200px);
-                        preferred-height: list.preferred-height;
-                        viewport-height: max(self.visible-height, list.preferred-height);
-
-                        list := VerticalBox {
-                            alignment: start;
-                            padding: 16px;
-                            spacing: 16px;
-
-                            // The list of categories. Rows are spaced by padding, so that
-                            // those with nothing to show take no room.
-                            if root.page == "": VerticalLayout {
-                                Button {
-                                    text: "Account";
-                                    min-height: 44px;
-                                    clicked => { root.open-page("Account"); }
-                                }
-
-                                // Settings come grouped by category, so each gets one button.
-                                for item[index] in root.settings: VerticalLayout {
-                                    if item.category != "Account" && (index == 0 || root.settings[index - 1].category != item.category): VerticalLayout {
-                                        padding-top: 16px;
-
-                                        Button {
-                                            text: item.category;
-                                            min-height: 44px;
-                                            clicked => { root.open-page(item.category); }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Everything on the Account page needs an account.
-                            if root.page == "Account" && !root.is-authenticated: Button {
-                                text: "Sign In";
-                                primary: true;
-                                min-height: 44px;
-                                clicked => {
-                                    // Asked first: nothing runs here once the popup has closed.
-                                    root.sign-in-requested();
-                                    root.close();
-                                }
-                            }
-
-                            if root.page == "Account" && root.is-authenticated: VerticalLayout {
-                                spacing: 16px;
-
-                                Text {
-                                    text: root.username != "" ? "Signed in as " + root.username : "Signed in";
-                                    font-size: 14px;
-                                    color: Theme.muted-foreground;
-                                    wrap: word-wrap;
-                                }
-
-                                Button {
-                                    text: root.is-syncing ? "Syncing..." : "Sync now";
-                                    min-height: 44px;
-                                    enabled: !root.is-syncing;
-                                    clicked => { root.sync-requested(); }
-                                }
-
-                                Button {
-                                    text: root.no-pin ? "Set a PIN" : "Re-enter PIN";
-                                    min-height: 44px;
-                                    clicked => {
-                                        // Asked first, as for Sign In above.
-                                        root.reenter-pin-requested();
-                                        root.close();
-                                    }
-                                }
-
-                                // Those the features put under Account.
-                                VerticalLayout {
-                                    for item in root.settings: VerticalLayout {
-                                        if item.category == "Account" && item.shown: SettingRow {
-                                            item: item;
-                                            toggled(on) => { root.setting-toggled(item.key, on); }
-                                            chosen(index) => { root.setting-chosen(item.key, index); }
-                                        }
-                                    }
-                                }
-
-                                SettingSwitch {
-                                    label: "Sync Settings";
-                                    detail: "Share your settings with your other devices through the server. Background Sync stays per device.";
-                                    value: root.sync-settings;
-                                    toggled(on) => { root.sync-settings-toggled(on); }
-                                }
-
-                                Button {
-                                    text: "Log Out";
-                                    primary: true;
-                                    min-height: 44px;
-                                    clicked => {
-                                        root.logout-requested();
-                                        root.close();
-                                    }
-                                }
-                            }
-
-                            // Those the features added to the open category. Account's are above.
-                            if root.page != "" && root.page != "Account": VerticalLayout {
-                                for item in root.settings: VerticalLayout {
-                                    if item.category == root.page && item.shown: SettingRow {
-                                        item: item;
-                                        toggled(on) => { root.setting-toggled(item.key, on); }
-                                        chosen(index) => { root.setting-chosen(item.key, index); }
-                                    }
-                                }
-                            }
-
-                            if root.error-message != "" : Text {
-                                text: root.error-message;
-                                color: Theme.error;
-                                font-size: 13px;
-                                wrap: word-wrap;
-                            }
+                            text: item.category;
+                            min-height: 44px;
+                            clicked => { root.open-page(item.category); }
                         }
                     }
                 }
+            }
+
+            // Everything on the Account page needs an account.
+            if root.page == "Account" && !root.is-authenticated: Button {
+                text: "Sign In";
+                primary: true;
+                min-height: 44px;
+                clicked => {
+                    // Asked first: nothing runs here once the popup has closed.
+                    root.sign-in-requested();
+                    root.close();
+                }
+            }
+
+            if root.page == "Account" && root.is-authenticated: VerticalLayout {
+                spacing: 16px;
+
+                Text {
+                    text: root.username != "" ? "Signed in as " + root.username : "Signed in";
+                    font-size: 14px;
+                    color: Theme.muted-foreground;
+                    wrap: word-wrap;
+                }
+
+                Button {
+                    text: root.is-syncing ? "Syncing..." : "Sync now";
+                    min-height: 44px;
+                    enabled: !root.is-syncing;
+                    clicked => { root.sync-requested(); }
+                }
+
+                Button {
+                    text: root.no-pin ? "Set a PIN" : "Re-enter PIN";
+                    min-height: 44px;
+                    clicked => {
+                        // Asked first, as for Sign In above.
+                        root.reenter-pin-requested();
+                        root.close();
+                    }
+                }
+
+                // Those the features put under Account.
+                VerticalLayout {
+                    for item in root.settings: VerticalLayout {
+                        if item.category == "Account" && item.shown: SettingRow {
+                            item: item;
+                            toggled(on) => { root.setting-toggled(item.key, on); }
+                            chosen(index) => { root.setting-chosen(item.key, index); }
+                        }
+                    }
+                }
+
+                SettingSwitch {
+                    label: "Sync Settings";
+                    detail: "Share your settings with your other devices through the server. Background Sync stays per device.";
+                    value: root.sync-settings;
+                    toggled(on) => { root.sync-settings-toggled(on); }
+                }
+
+                Button {
+                    text: "Log Out";
+                    primary: true;
+                    min-height: 44px;
+                    clicked => {
+                        root.logout-requested();
+                        root.close();
+                    }
+                }
+            }
+
+            // Those the features added to the open category. Account's are above.
+            if root.page != "" && root.page != "Account": VerticalLayout {
+                for item in root.settings: VerticalLayout {
+                    if item.category == root.page && item.shown: SettingRow {
+                        item: item;
+                        toggled(on) => { root.setting-toggled(item.key, on); }
+                        chosen(index) => { root.setting-chosen(item.key, index); }
+                    }
+                }
+            }
+
+            if root.error-message != "": Text {
+                text: root.error-message;
+                color: Theme.error;
+                font-size: 13px;
+                wrap: word-wrap;
             }
         }
     }

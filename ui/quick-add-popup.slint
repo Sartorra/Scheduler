@@ -1,14 +1,13 @@
 import { Date } from "std-widgets.slint";
 import { EntryForm } from "entry-form.slint";
-import { Theme, FeatureField } from "types.slint";
-import { BackScope } from "back-scope.slint";
+import { FeatureField } from "types.slint";
+import { SheetView } from "views.slint";
 
 // Adds an entry from a narrow window, which the form fills.
-export component QuickAddPopup inherits PopupWindow {
-    close-policy: PopupClosePolicy.no-auto-close;
+export component QuickAddPopup inherits SheetView {
+    // Only narrow windows open it, and it stays so if they widen.
+    full-screen: true;
 
-    in property <length> top-inset;
-    in property <length> bottom-inset;
     in-out property <string> event-title;
     in-out property <string> event-location;
     in-out property <Date> event-date;
@@ -25,44 +24,31 @@ export component QuickAddPopup inherits PopupWindow {
     callback save-requested();
     callback field-edited(string, string);
 
-    BackScope {
-        back => {
-            if (!form.back()) {
-                root.close();
-            }
-            true
+    back-requested => {
+        if (!form.back()) {
+            root.close();
         }
+        true
+    }
 
-        Rectangle {
-            background: Theme.background;
+    form := EntryForm {
+        closable: true;
+        busy-label: "Adding...";
+        event-title <=> root.event-title;
+        event-location <=> root.event-location;
+        event-date <=> root.event-date;
+        viewed-date: root.viewed-date;
+        all-day <=> root.all-day;
+        start-minutes <=> root.start-minutes;
+        end-minutes <=> root.end-minutes;
+        end-chosen <=> root.end-chosen;
+        zone <=> root.zone;
+        fields: root.fields;
+        is-saving: root.is-saving;
+        error-message: root.error-message;
 
-            // Keeps clicks from reaching the app behind.
-            TouchArea { }
-
-            form := EntryForm {
-                width: 100%;
-                height: 100%;
-                top-inset: root.top-inset;
-                bottom-inset: root.bottom-inset;
-                closable: true;
-                busy-label: "Adding...";
-                event-title <=> root.event-title;
-                event-location <=> root.event-location;
-                event-date <=> root.event-date;
-                viewed-date: root.viewed-date;
-                all-day <=> root.all-day;
-                start-minutes <=> root.start-minutes;
-                end-minutes <=> root.end-minutes;
-                end-chosen <=> root.end-chosen;
-                zone <=> root.zone;
-                fields: root.fields;
-                is-saving: root.is-saving;
-                error-message: root.error-message;
-
-                save-requested => { root.save-requested(); }
-                close-requested => { root.close(); }
-                field-edited(key, value) => { root.field-edited(key, value); }
-            }
-        }
+        save-requested => { root.save-requested(); }
+        close-requested => { root.close(); }
+        field-edited(key, value) => { root.field-edited(key, value); }
     }
 }

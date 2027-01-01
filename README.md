@@ -35,6 +35,7 @@ It is written in C++20 with a [Slint](https://slint.dev) user interface, and syn
 - On Android, the back gesture or button closes the screen or dialog that is open.
 - A layout that adapts to narrow and wide windows, and follows the system's light or dark setting.
   Android 12 and later also uses the system colors.
+  On phones and narrow windows, dialogs and panels fill the screen.
 
 The completion checkbox on an event is not saved yet.
 
