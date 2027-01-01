@@ -21,8 +21,25 @@ public class MainActivity extends NativeActivity {
         System.loadLibrary("scheduler");
     }
 
+    // Tells the native code whether the app is on screen; its timers run either way.
+    private static native void setOnScreen(boolean visible);
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        setOnScreen(true);
+    }
+
+    @Override
+    protected void onStop() {
+        setOnScreen(false);
+        super.onStop();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Before onStart, as the native code starts with super.onCreate.
+        setOnScreen(true);
         // The native code's working directory is "/", which it can't write to.
         try {
             Os.setenv("SCHEDULER_DATA_DIR", getFilesDir().getAbsolutePath(), true);

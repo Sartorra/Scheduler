@@ -19,8 +19,10 @@ It is written in C++20 with a [Slint](https://slint.dev) user interface, and syn
 - Accounts with registration and sign-in, and an optional "Keep me signed in", which signs in again when the login expires.
 - Encryption of event text on your device, protected by your password and, unless you go without one, a PIN.
   A PIN can be added later in Settings.
+- A list of the devices signed in to your account, under **Active Sessions** in Settings, where you can log out any one of them or all of them.
+- A message when your session has expired or was logged out from another device, once the app notices. It signs you out.
 - A Settings screen, behind the cog wheel: Sync now, the PIN, signing out, and switches, on a page for each category.
-  Sync now, the PIN, Auto Sync, Background Sync, Sync Settings and signing out are on the **Account** page.
+  Sync now, the PIN, Active Sessions, Auto Sync, Background Sync, Sync Settings and signing out are on the **Account** page.
   The cog is there when signed out too; the **Account** page then only offers **Sign In**.
   - **Auto Sync** (on by default) checks the server when the app opens, when you change day, and every 15 minutes while it runs.
     Off, you see the copy saved on the device until you tap Sync now; your own changes are still synced.

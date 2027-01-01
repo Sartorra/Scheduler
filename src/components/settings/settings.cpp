@@ -1,5 +1,10 @@
 #include "settings.h"
 
+#ifdef __ANDROID__
+#include "android/jni.h"
+#endif
+#include "components/schedule/auto_sync.h"
+
 
 #include <chrono>
 #include <memory>
@@ -63,13 +68,49 @@ SettingsController::SettingsController(slint::ComponentHandle<AppWindow> ui, sch
         sync_settings();
     });
 
+    auth_service_.on_expired([this]() {
+        slint::invoke_from_event_loop([this]() { report_expiry(); });
+    });
+    // It may have happened before now, or while the app was closed.
+    slint::invoke_from_event_loop([this]() { report_expiry(); });
+
     timer_.start(slint::TimerMode::Repeated, std::chrono::minutes(15), [this]() {
         sync_settings();
     });
 
+    settings_.on_change(kAutoSyncSetting, [this](bool) { update_token_timer(); });
+
     if (auth_service_.is_authenticated()) {
         sign_in();
     }
+    if (token_timer_.running()) {
+        check_token();
+    }
+}
+
+void SettingsController::update_token_timer() {
+    const bool wanted = settings_.get(kAutoSyncSetting) && auth_service_.current_session().authenticated;
+    if (!wanted) {
+        token_timer_.stop();
+    } else if (!token_timer_.running()) {
+        token_timer_.start(slint::TimerMode::Repeated, std::chrono::minutes(1), [this]() {
+            check_token();
+        });
+    }
+}
+
+void SettingsController::check_token() {
+#ifdef __ANDROID__
+    // Only while the app is on screen; left behind, background sync is what checks.
+    if (!scheduler::android::app_visible()) {
+        return;
+    }
+#endif
+    // A token ended early must be noticed before it expires: after that it looks
+    // like any other expired one, and the saved login would replace it.
+    std::thread([this]() {
+        auth_service_.check_session();
+    }).detach();
 }
 
 void SettingsController::show_settings() {
@@ -116,6 +157,7 @@ void SettingsController::sign_in() {
         return;
     }
     const auto changed = settings_.use_account(auth_service_.current_session().username);
+    update_token_timer();
     show_settings();
     notify(changed);
     sync_settings();
@@ -137,9 +179,21 @@ void SettingsController::sync_settings() {
     }).detach();
 }
 
+void SettingsController::report_expiry() {
+    // Asked first: logging out forgets it.
+    if (!auth_service_.take_expired() || auth_service_.is_authenticated()) {
+        return;
+    }
+    log_out();
+    if (auto ui = ui_.lock()) {
+        (*ui)->invoke_show_session_expired();
+    }
+}
+
 void SettingsController::log_out() {
     auth_service_.logout();
     const auto changed = settings_.reset();
+    update_token_timer();
     store_.forget();
     reminders_.clear();
     confirm_.dismiss();
@@ -154,6 +208,7 @@ void SettingsController::log_out() {
         (*ui)->set_is_saving(false);
         (*ui)->invoke_close_entry();
         (*ui)->invoke_close_pin();
+        (*ui)->invoke_close_sessions();
         (*ui)->set_pin("");
         (*ui)->set_pin_confirmation("");
         (*ui)->set_no_pin(false);

@@ -55,6 +55,17 @@ export struct SettingItem {
     shown: bool,
 }
 
+// One of the account's sessions, on the Active Sessions screen.
+export struct SessionItem {
+    id: int,
+    // What the device that signed in calls itself.
+    device: string,
+    signed-in: string,
+    expires: string,
+    // The session this device is using.
+    current: bool,
+}
+
 export struct ScheduleItem {
     id: string,
     title: string,

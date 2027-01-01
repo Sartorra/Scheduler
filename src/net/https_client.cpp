@@ -6,6 +6,15 @@
 namespace scheduler::net {
 namespace {
 
+// Names this device in the account's list of sessions.
+#if defined(__ANDROID__)
+constexpr const char* kUserAgent = "Scheduler (Android)";
+#elif defined(_WIN32)
+constexpr const char* kUserAgent = "Scheduler (Windows)";
+#else
+constexpr const char* kUserAgent = "Scheduler";
+#endif
+
 size_t append_body(void* chunk, size_t unit_size, size_t unit_count, void* output) {
     if(!chunk || !output) {
         return 0;
@@ -42,6 +51,7 @@ void configure_handle(
     std::string& out_body) 
 {
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, kUserAgent);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, append_body);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out_body);
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);

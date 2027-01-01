@@ -13,6 +13,7 @@ import {
     ScheduleItem,
     CalendarDay,
     SettingItem,
+    SessionItem,
     FeatureField,
     TimeZones,
 } from "types.slint";
@@ -23,6 +24,8 @@ import { QuickAddPopup } from "quick-add-popup.slint";
 import { LoginPopup } from "login-popup.slint";
 import { PinPopup } from "pin-popup.slint";
 import { SettingsPopup } from "settings.slint";
+import { SessionsPopup } from "sessions-popup.slint";
+import { SessionExpiredPopup } from "session-expired-popup.slint";
 import { BackScope } from "back-scope.slint";
 import { ConfirmPopup } from "confirm-popup.slint";
 import { EntryPopup } from "entry-popup.slint";
@@ -88,6 +91,11 @@ export component AppWindow inherits Window {
     in-out property <[SettingItem]> settings;
     in-out property <bool> sync-settings;
     in-out property <string> settings-error;
+    // See SessionsPopup.
+    in property <[SessionItem]> sessions;
+    in property <bool> sessions-loading;
+    in property <bool> sessions-busy;
+    in property <string> sessions-error;
     // Whether the feature's setting is on.
     in property <bool> show-push-back: true;
     in-out property <string> current-date-label: "Today";
@@ -191,6 +199,10 @@ export component AppWindow inherits Window {
     callback reenter-pin-requested();
     callback pin-skipped();
     callback pin-needed();
+    callback sessions-opened();
+    callback sessions-refresh-requested();
+    callback session-revoke-requested(int /* id */, bool /* current */);
+    callback logout-all-requested();
 
     changed is-authenticated => {
         if (root.is-authenticated) {
@@ -221,6 +233,14 @@ export component AppWindow inherits Window {
 
     public function reset-login-form() {
         root.login-reset-pulse = !root.login-reset-pulse;
+    }
+
+    public function close-sessions() {
+        sessions-popup.close();
+    }
+
+    public function show-session-expired() {
+        session-expired-popup.show();
     }
 
     public function show-entry() {
@@ -560,6 +580,49 @@ export component AppWindow inherits Window {
         reenter-pin-requested => {
             root.reenter-pin-requested();
         }
+
+        sign-in-requested => {
+            login-popup.show();
+        }
+
+        sessions-requested => {
+            root.sessions-opened();
+            sessions-popup.show();
+        }
+    }
+
+    sessions-popup := SessionsPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        top-inset: root.safe-area-insets.top;
+        bottom-inset: root.safe-area-insets.bottom;
+        sessions: root.sessions;
+        is-loading: root.sessions-loading;
+        is-busy: root.sessions-busy;
+        error-message: root.sessions-error;
+
+        refresh-requested => {
+            root.sessions-refresh-requested();
+        }
+
+        revoke-requested(id, current) => {
+            root.session-revoke-requested(id, current);
+        }
+
+        logout-all-requested => {
+            root.logout-all-requested();
+        }
+    }
+
+    session-expired-popup := SessionExpiredPopup {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        top-inset: root.safe-area-insets.top;
+        bottom-inset: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
 
         sign-in-requested => {
             login-popup.show();

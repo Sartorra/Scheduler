@@ -185,6 +185,7 @@ LoginResult AuthService::login(const std::string& username, const std::string& p
 
         {
             std::lock_guard<std::mutex> lock(mutex_);
+            clear_expired_locked();
             session_ = session;
             login_secret_ = remember_me ? login_secret : std::string();
             previous_token_.clear();
@@ -263,13 +264,14 @@ HealthResult AuthService::check_session() {
             std::lock_guard<std::mutex> lock(mutex_);
             // An expired token with a saved login is renew()'s to replace.
             const bool renewable = !login_secret_.empty() && session_.expires_at <= now_unix_seconds();
-            had_session = session_.authenticated && session_.token == token && !renewable;
+            // One that logout_all() ended didn't expire; logout() is on its way.
+            had_session = session_.authenticated && session_.token == token && token != ended_token_ && !renewable;
             if(had_session) {
-                reset_session_locked();
+                expire_locked();
             }
         }
         if(had_session) {
-            clear_session_file();
+            notify_expired();
         }
     }
 
@@ -280,8 +282,11 @@ void AuthService::logout() {
     net::HttpsOptions options;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        options.bearer_token = session_.token;
+        if(session_.token != ended_token_) {
+            options.bearer_token = session_.token;
+        }
         reset_session_locked();
+        clear_expired_locked();
     }
     clear_session_file();
 
@@ -292,12 +297,143 @@ void AuthService::logout() {
     }
 }
 
+SessionsResult AuthService::post_as_user(const std::string& path, const std::string& request_body, std::string& body) {
+    SessionsResult result;
+    net::HttpsOptions options;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        options.bearer_token = session_.token;
+    }
+    result.token = options.bearer_token;
+
+    const net::HttpsResponse response = http_.post_json(build_url(path), request_body, options);
+    if(!response.error.empty()) {
+        result.error = make_network_error(response.error);
+        return result;
+    }
+    if(response.status_code == 200) {
+        result.success = true;
+        body = response.body;
+        return result;
+    }
+
+    nlohmann::json error_body;
+    const bool parsed = try_parse_json(response.body, error_body);
+    result.error = make_http_error(response.status_code, parsed ? &error_body : nullptr);
+    note_response(response.status_code);
+    return result;
+}
+
+SessionsResult AuthService::get_sessions() {
+    std::string text;
+    renew();
+    SessionsResult result = post_as_user("/account/get_sessions", "{}", text);
+    if(!result.success) {
+        return result;
+    }
+
+    try {
+        const nlohmann::json body = nlohmann::json::parse(text);
+        for(const auto& item : body.at("sessions")) {
+            SessionInfo session;
+            session.id = item.at("session_id").get<std::int64_t>();
+            session.created_at = item.at("created_at").get<std::int64_t>();
+            session.expires_at = item.at("expires_at").get<std::int64_t>();
+            session.is_current = item.at("is_current").get<bool>();
+            session.user_agent = item.value("user_agent", "");
+            result.sessions.push_back(std::move(session));
+        }
+    } catch(const nlohmann::json::exception&) {
+        result.success = false;
+        result.sessions.clear();
+        result.error = make_parse_error();
+    }
+    return result;
+}
+
+SessionsResult AuthService::revoke_session(std::int64_t session_id) {
+    const nlohmann::json request_body = {{"session_id", session_id}};
+    std::string text;
+    renew();
+    SessionsResult result = post_as_user("/account/revoke_session", request_body.dump(), text);
+    // Told apart from a server without the route by its message.
+    if(result.error.http_status == 404 && result.error.server_error == "Session not found") {
+        result.success = true;
+        result.error = {};
+    }
+    return result;
+}
+
+SessionsResult AuthService::logout_all() {
+    // Only an expired token is replaced first: one about to expire still works,
+    // and a new one would just be ended with the rest.
+    if(current_session().expires_at <= now_unix_seconds()) {
+        renew();
+    }
+
+    std::string text;
+    SessionsResult result = post_as_user("/account/logout_all", "{}", text);
+    if(result.success) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        ended_token_ = result.token;
+    }
+    return result;
+}
+
 void AuthService::reset_session_locked() {
     scheduler::crypto::wipe(session_.key);
     scheduler::crypto::wipe(session_.seed);
     scheduler::crypto::wipe(login_secret_);
     previous_token_.clear();
     session_ = AuthSession{};
+}
+
+void AuthService::note_response(long status) {
+    // check_session() leaves a token that the saved login can still replace.
+    if(status == 401) {
+        check_session();
+    }
+}
+
+void AuthService::on_expired(std::function<void()> listener) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    expired_listener_ = std::move(listener);
+}
+
+bool AuthService::take_expired() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::error_code ec;
+    const bool expired = expired_ || std::filesystem::exists(token_file_path_ + ".expired", ec);
+    clear_expired_locked();
+    return expired;
+}
+
+void AuthService::expire_locked() {
+    reset_session_locked();
+    clear_session_file();
+    mark_expired_locked();
+}
+
+void AuthService::mark_expired_locked() {
+    expired_ = true;
+    std::ofstream(token_file_path_ + ".expired");
+}
+
+void AuthService::clear_expired_locked() {
+    expired_ = false;
+    std::error_code ec;
+    std::filesystem::remove(token_file_path_ + ".expired", ec);
+}
+
+void AuthService::notify_expired() {
+    std::function<void()> listener;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        listener = expired_listener_;
+    }
+    if(listener) {
+        listener();
+    }
 }
 
 bool AuthService::is_authenticated() const {
@@ -368,14 +504,15 @@ void AuthService::renew() {
         }
     }
 
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::unique_lock<std::mutex> lock(mutex_);
     // Signed out, or signed in again, meanwhile.
     if(session_.token != session.token) {
         return;
     }
     if(rejected) {
-        reset_session_locked();
-        clear_session_file();
+        expire_locked();
+        lock.unlock();
+        notify_expired();
         return;
     }
     previous_token_ = session_.token;
@@ -422,6 +559,8 @@ bool AuthService::load_persisted_session() {
 
     if(session.expires_at <= now_unix_seconds() && login_secret.empty()) {
         clear_session_file();
+        std::lock_guard<std::mutex> lock(mutex_);
+        mark_expired_locked();
         return false;
     }
 

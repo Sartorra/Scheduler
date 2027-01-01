@@ -1,0 +1,49 @@
+import { Button, HorizontalBox } from "std-widgets.slint";
+import { Theme } from "types.slint";
+import { DialogView } from "views.slint";
+
+export component SessionExpiredPopup inherits DialogView {
+    max-card-width: 360px;
+
+    callback sign-in-requested();
+
+    Text {
+        text: "Your session has expired";
+        font-size: 20px;
+        font-weight: 700;
+        color: Theme.foreground;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    Text {
+        text: "You have been signed out. Sign in again to continue.";
+        color: Theme.foreground;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    HorizontalBox {
+        padding: 0px;
+        spacing: 10px;
+
+        Button {
+            text: "Close";
+            min-height: 44px;
+            horizontal-stretch: 1;
+            clicked => { root.close(); }
+        }
+
+        Button {
+            text: "Sign In";
+            primary: true;
+            min-height: 44px;
+            horizontal-stretch: 1;
+            clicked => {
+                // Asked first: nothing runs here once the popup has closed.
+                root.sign-in-requested();
+                root.close();
+            }
+        }
+    }
+}

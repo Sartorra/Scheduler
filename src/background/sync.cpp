@@ -44,6 +44,11 @@ void sync_without_app() {
         || !services.settings.get(scheduler::features::kRemindersSetting)) {
         return;
     }
+    // Notices a token ended early while it can still be told from an expired one.
+    services.auth.check_session();
+    if (!services.auth.current_session().authenticated) {
+        return;
+    }
     scheduler::reminders::ReminderService reminders(services.auth, services.schedule, services.settings,
         reminders_path());
     reminders.refresh_and_wait();

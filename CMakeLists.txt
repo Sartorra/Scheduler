@@ -96,6 +96,7 @@ set(scheduler_sources
     src/components/entry/entry.cpp
     src/components/pin/pin.cpp
     src/components/push_back/push_back.cpp
+    src/components/sessions/sessions.cpp
     src/components/theme/theme.cpp
     src/vault/key_store.cpp
     src/reminders/notification.cpp

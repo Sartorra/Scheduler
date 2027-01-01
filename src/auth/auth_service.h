@@ -3,9 +3,11 @@
 #include "net/https_client.h"
 
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace scheduler::auth {
 
@@ -49,6 +51,27 @@ struct HealthResult {
     AuthError error;
 };
 
+/// One of the account's sessions, as the server lists it.
+struct SessionInfo {
+    std::int64_t id = 0;
+    std::int64_t created_at = 0;
+    std::int64_t expires_at = 0;
+    /// True for the session the list was asked with.
+    bool is_current = false;
+    /// Chosen by the client that signed in; empty if it sent none.
+    std::string user_agent;
+};
+
+/// Outcome of a request about the account's sessions.
+struct SessionsResult {
+    bool success = false;
+    /// Token the request was made with, for same_session().
+    std::string token;
+    /// Newest first; only filled by get_sessions().
+    std::vector<SessionInfo> sessions;
+    AuthError error;
+};
+
 struct AuthSession {
     bool authenticated = false;
     std::string username;
@@ -79,6 +102,28 @@ class AuthService {
         /// Forgets the session on this device at once, and asks the server to end it
         /// in the background. If that request fails, the token lasts until it expires.
         void logout();
+
+        /// Call with the status of any request made with the token. A 401 is
+        /// checked with the server, and ends the session if the token no longer
+        /// works and can't be replaced. Blocks; safe from any thread.
+        void note_response(long status);
+
+        /// Sets what to call when a session ends without logout() being called:
+        /// it expired, or was ended elsewhere. It may be called on any thread.
+        void on_expired(std::function<void()> listener);
+
+        /// @return Whether that has happened since the last call, login() or
+        ///         logout(), in this run or an earlier one. Clears it.
+        bool take_expired();
+
+        /// Lists the account's unexpired sessions. Blocks, like the two below.
+        SessionsResult get_sessions();
+        /// Ends one of the account's sessions. One that is already gone counts as success.
+        /// @param session_id SessionInfo::id of the session.
+        SessionsResult revoke_session(std::int64_t session_id);
+        /// Ends every session of the account, this one included. The session on
+        /// this device is left for logout() to forget, which then sends nothing.
+        SessionsResult logout_all();
 
         /// @return Whether someone is signed in: with a token that hasn't expired,
         ///         or with a saved login that can get a new one.
@@ -126,13 +171,26 @@ class AuthService {
         std::string login_secret_;
         /// The token the last renewal replaced.
         std::string previous_token_;
+        /// The token logout_all() has already ended on the server.
+        std::string ended_token_;
+        std::function<void()> expired_listener_;
+        /// Also kept as a file, so that it is still told after a restart.
+        bool expired_ = false;
 
         std::string build_url(const std::string& path) const;
+        /// Posts to a route that needs the token. `body` gets the reply on success.
+        SessionsResult post_as_user(const std::string& path, const std::string& request_body, std::string& body);
         bool save_session_to_disk(const AuthSession& session, const std::string& login_secret) const;
         bool matches_locked(const std::string& token) const;
         void clear_session_file() const;
         /// Forgets the session and wipes its key. The caller holds mutex_.
         void reset_session_locked();
+        /// Ends a session that no longer works. The caller holds mutex_, and calls
+        /// notify_expired() after releasing it.
+        void expire_locked();
+        void mark_expired_locked();
+        void clear_expired_locked();
+        void notify_expired();
 };
 
 }

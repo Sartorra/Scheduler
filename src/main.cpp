@@ -12,6 +12,7 @@
 #include "components/pin/pin.h"
 #include "components/push_back/push_back.h"
 #include "components/schedule/schedule.h"
+#include "components/sessions/sessions.h"
 #include "components/settings/settings.h"
 #include "components/theme/theme.h"
 #include "features/entry_form_feature.h"
@@ -111,6 +112,7 @@ int main(int argc, char **argv)
 
     scheduler::components::LoginController login_controller(ui, auth_service);
     scheduler::components::ConfirmController confirm_controller(ui);
+    scheduler::components::SessionsController sessions_controller(ui, auth_service, confirm_controller);
     scheduler::components::PinController pin_controller(ui, auth_service, key_store, schedule_service);
     if (auth_service.load_persisted_session()) {
         pin_controller.restore();

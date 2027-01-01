@@ -214,6 +214,7 @@ SettingsSyncResult SettingsService::sync() {
     scheduler::net::HttpsOptions options;
     options.bearer_token = session.token;
     const auto response = http_.post_json(base_url_ + "/settings/get_settings", "{}", options);
+    auth_service_.note_response(response.status_code);
     if (!response.ok()) {
         return failure(response);
     }
@@ -257,6 +258,7 @@ SettingsSyncResult SettingsService::sync() {
 
     const nlohmann::json request = {{"settings", merged}};
     const auto sent = http_.post_json(base_url_ + "/settings/set_settings", request.dump(), options);
+    auth_service_.note_response(sent.status_code);
     if (!sent.ok()) {
         SettingsSyncResult failed = failure(sent);
         failed.changed = std::move(result.changed);

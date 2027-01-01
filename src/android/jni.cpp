@@ -2,8 +2,12 @@
 
 #ifdef __ANDROID__
 
+#include <atomic>
+
 namespace scheduler::android {
 namespace {
+
+std::atomic<bool> visible{false};
 
 JavaVM* vm = nullptr;
 // Looked up in JNI_OnLoad: a thread started here can't find the app's classes.
@@ -13,6 +17,10 @@ jclass secret_box_class = nullptr;
 
 JavaVM* java_vm() {
     return vm;
+}
+
+bool app_visible() {
+    return visible;
 }
 
 bool secret_box(const char* method, const std::string& in, std::string& out) {
@@ -52,6 +60,10 @@ bool secret_box(const char* method, const std::string& in, std::string& out) {
     return done;
 }
 
+}
+
+extern "C" JNIEXPORT void JNICALL Java_ca_sartorra_scheduler_MainActivity_setOnScreen(JNIEnv*, jclass, jboolean shown) {
+    scheduler::android::visible = shown == JNI_TRUE;
 }
 
 // Called when Java loads the library.

@@ -1,0 +1,148 @@
+import { Button, HorizontalBox, ScrollView, VerticalBox } from "std-widgets.slint";
+import { Theme, SessionItem } from "types.slint";
+import { SheetView } from "views.slint";
+
+component SessionRow inherits Rectangle {
+    in property <SessionItem> item;
+    in property <bool> enabled;
+
+    callback log-out();
+
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+
+            Text {
+                text: root.item.device;
+                color: Theme.foreground;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+
+            if root.item.current: Text {
+                text: "This device";
+                color: Theme.foreground;
+                font-size: 13px;
+            }
+
+            Text {
+                text: "Signed in " + root.item.signed-in;
+                color: Theme.muted-foreground;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "Expires " + root.item.expires;
+                color: Theme.muted-foreground;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            Button {
+                text: "Log out";
+                accessible-label: "Log out " + root.item.device + ", signed in " + root.item.signed-in;
+                min-height: 44px;
+                enabled: root.enabled;
+                clicked => { root.log-out(); }
+            }
+        }
+    }
+}
+
+// The account's signed-in devices. The whole window on narrow ones, otherwise a
+// panel over the dimmed app.
+export component SessionsPopup inherits SheetView {
+    panel-width: 480px;
+
+    in property <[SessionItem]> sessions;
+    in property <bool> is-loading;
+    // While a log out is being sent.
+    in property <bool> is-busy;
+    in property <string> error-message;
+
+    callback refresh-requested();
+    callback revoke-requested(int /* id */, bool /* current */);
+    callback logout-all-requested();
+
+    // A reload replaces the rows, and with them what had the focus.
+    changed is-loading => { root.take-focus(); }
+
+    HorizontalBox {
+        padding: 16px;
+
+        Text {
+            text: "Active Sessions";
+            font-size: 24px;
+            font-weight: 700;
+            color: Theme.foreground;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+        }
+
+        Button {
+            text: "Refresh";
+            min-height: 38px;
+            enabled: !root.is-loading && !root.is-busy;
+            clicked => { root.refresh-requested(); }
+        }
+
+        Button {
+            text: "Close";
+            min-height: 38px;
+            clicked => { root.close(); }
+        }
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        min-height: min(list.preferred-height, 200px);
+        preferred-height: list.preferred-height;
+        viewport-height: max(self.visible-height, list.preferred-height);
+
+        list := VerticalBox {
+            alignment: start;
+            padding: 16px;
+            spacing: 12px;
+
+            if root.error-message != "": Text {
+                text: root.error-message;
+                color: Theme.error;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            if root.is-loading: Text {
+                text: "Loading...";
+                color: Theme.muted-foreground;
+            }
+
+            for item in root.sessions: SessionRow {
+                item: item;
+                enabled: !root.is-busy && !root.is-loading;
+                log-out => { root.revoke-requested(item.id, item.current); }
+            }
+
+            Button {
+                text: root.is-busy ? "Logging out..." : "Log out all sessions";
+                primary: true;
+                min-height: 44px;
+                enabled: !root.is-busy;
+                clicked => { root.logout-all-requested(); }
+            }
+        }
+    }
+}

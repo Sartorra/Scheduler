@@ -112,6 +112,7 @@ export component SettingsPopup inherits SheetView {
     callback sync-settings-toggled(bool);
     callback logout-requested();
     callback reenter-pin-requested();
+    callback sessions-requested();
     callback sign-in-requested();
 
     // The category that is open, or empty for the list of them.
@@ -227,6 +228,16 @@ export component SettingsPopup inherits SheetView {
                     clicked => {
                         // Asked first, as for Sign In above.
                         root.reenter-pin-requested();
+                        root.close();
+                    }
+                }
+
+                Button {
+                    text: "Active Sessions";
+                    min-height: 44px;
+                    clicked => {
+                        // Asked first, as for Sign In above.
+                        root.sessions-requested();
                         root.close();
                     }
                 }

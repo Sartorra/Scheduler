@@ -22,6 +22,10 @@ namespace scheduler::components {
 /// deletes what was saved for unlocking, empties the agenda, dismisses any
 /// pending yes/no prompt and cancels the reminders. It runs on the UI thread;
 /// ending the server's session doesn't block it.
+///
+/// Does the same when the session expires or is ended elsewhere, and says so.
+/// With Auto Sync on, the token is also checked at startup and every minute while the
+/// app is open (on Android, on screen).
 class SettingsController {
     public:
         /// @param ui UI handle whose settings callbacks are wired up.
@@ -44,14 +48,19 @@ class SettingsController {
         scheduler::settings::SettingsService& settings_;
         ScheduleController& schedule_;
         slint::Timer timer_;
+        slint::Timer token_timer_;
         /// The switches on screen.
         std::shared_ptr<slint::VectorModel<SettingItem>> items_;
 
         void show_settings();
         void sign_in();
+        void check_token();
+        /// Runs the token check's timer only while signed in with Auto Sync on.
+        void update_token_timer();
         void sync_settings();
         void notify(const std::vector<std::string>& keys);
         void log_out();
+        void report_expiry();
 };
 
 }
