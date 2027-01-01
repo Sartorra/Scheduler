@@ -10,6 +10,7 @@ The `curl` examples use `http://127.0.0.1:8080`, the server's default address. I
 | `POST` | [`/account/register`](api/account.md#post-accountregister) | No | Create an account |
 | `POST` | [`/account/login`](api/account.md#post-accountlogin) | No | Get a token |
 | `POST` | [`/account/logout`](api/account.md#post-accountlogout) | Yes | End the token's session |
+| `POST` | [`/account/logout_all`](api/account.md#post-accountlogout_all) | Yes | End all of your sessions |
 | `POST` | [`/account/get_sessions`](api/account.md#post-accountget_sessions) | Yes | List your active sessions |
 | `POST` | [`/account/revoke_session`](api/account.md#post-accountrevoke_session) | Yes | End one of your sessions |
 | `POST` | [`/schedule/create_schedule`](api/schedule.md#post-schedulecreate_schedule) | Yes | Create a schedule entry |
@@ -39,7 +40,7 @@ Each group of routes has its own page: [account](api/account.md), [schedule](api
 2. Get a token with `POST /account/login`.
 3. Send it on protected requests as `Authorization: Bearer <token>`.
 
-A token lasts 7 days. There is no refresh route, so log in again after it expires. To log out, call [`POST /account/logout`](api/account.md#post-accountlogout), then discard the token. Each login creates a new token and leaves earlier ones valid.
+A token lasts 7 days. There is no refresh route, so log in again after it expires. To log out, call [`POST /account/logout`](api/account.md#post-accountlogout), then discard the token. To log out every client, call [`POST /account/logout_all`](api/account.md#post-accountlogout_all). Each login creates a new token and leaves earlier ones valid.
 
 ## Endpoints
 

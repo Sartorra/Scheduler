@@ -89,7 +89,28 @@ curl -X POST http://127.0.0.1:8080/account/logout -H "Authorization: Bearer $TOK
 | 401 | `Authentication required` | The token is missing, wrong, expired or already logged out |
 | 500 | `Database error` | Server fault |
 
-Error bodies also contain `"status": "error"`. The user's other tokens stay valid; end them one at a time with [`/account/revoke_session`](#post-accountrevoke_session). Unlike other routes, this one also works for an inactive account.
+Error bodies also contain `"status": "error"`. The user's other tokens stay valid; end them one at a time with [`/account/revoke_session`](#post-accountrevoke_session), or all sessions at once with [`/account/logout_all`](#post-accountlogout_all). Unlike most routes, this one also works for an inactive account.
+
+## POST /account/logout_all
+
+Deletes every session of the token's user, so all of their tokens stop working, including the one sent. Every client must log in again. **Requires a token.** No body is needed.
+
+```bash
+curl -X POST http://127.0.0.1:8080/account/logout_all -H "Authorization: Bearer $TOKEN"
+```
+
+**200**:
+
+```json
+{ "status": "ok" }
+```
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 401 | `Authentication required` | The token is missing, wrong, expired or already logged out |
+| 500 | `Database error` | Server fault |
+
+Error bodies also contain `"status": "error"`. Like `/account/logout`, this route also works for an inactive account.
 
 ## POST /account/get_sessions
 
